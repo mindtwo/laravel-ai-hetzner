@@ -2,6 +2,9 @@
 
 namespace Mindtwo\LaravelAiHetzner;
 
+use Illuminate\Contracts\Events\Dispatcher;
+use Laravel\Ai\Contracts\Gateway\EmbeddingGateway;
+use Laravel\Ai\Contracts\Gateway\StepTextGateway;
 use Laravel\Ai\Contracts\Providers\EmbeddingProvider;
 use Laravel\Ai\Contracts\Providers\TextProvider;
 use Laravel\Ai\Providers\Concerns;
@@ -15,6 +18,22 @@ class HetznerProvider extends Provider implements EmbeddingProvider, TextProvide
     use Concerns\HasEmbeddingGateway;
     use Concerns\HasTextGateway;
     use Concerns\StreamsText;
+
+    public function __construct(
+        protected HetznerGateway $hetznerGateway,
+        protected array $config,
+        protected Dispatcher $events,
+    ) {}
+
+    public function textGateway(): StepTextGateway
+    {
+        return $this->textGateway ?? $this->hetznerGateway;
+    }
+
+    public function embeddingGateway(): EmbeddingGateway
+    {
+        return $this->embeddingGateway ?? $this->hetznerGateway;
+    }
 
     /**
      * Get the credentials for the Hetzner Inference API provider.

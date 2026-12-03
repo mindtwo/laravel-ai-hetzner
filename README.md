@@ -31,7 +31,7 @@ Detailed documentation lives in [`docs/`](docs/README.md) and covers configurati
 |:------|:-----------|:-----|
 | Runtime | PHP 8.3+ | [PHP](https://www.php.net/docs.php) |
 | Framework | Laravel 12 and 13 | [Laravel](https://laravel.com/docs) |
-| AI | Laravel AI SDK 0.3, Prism 0.99 | [Laravel AI SDK](https://laravel.com/docs/ai-sdk), [Prism](https://prismphp.com) |
+| AI | Laravel AI SDK ^1.4, Prism 0.99 | [Laravel AI SDK](https://laravel.com/docs/ai-sdk), [Prism](https://prismphp.com) |
 | Inference API | Hetzner Inference API | [Hetzner Docs](https://docs.hetzner.com/ai/inference-api/overview/) |
 | Testing | Pest 4, Orchestra Testbench | [Pest](https://pestphp.com/docs), [Testbench](https://packages.tools/testbench) |
 | Code quality | Pint, Larastan (level 8) | [Pint](https://laravel.com/docs/pint), [Larastan](https://github.com/larastan/larastan) |
@@ -40,7 +40,7 @@ Detailed documentation lives in [`docs/`](docs/README.md) and covers configurati
 
 - PHP 8.3 or newer
 - Composer 2
-- Laravel 12 or 13 with `laravel/ai` installed
+- Laravel 12 or 13 with `laravel/ai` ^1.4 installed
 - A Hetzner Inference Token generated in the Hetzner Console under **Inference**
 - Optional, for PDF text extraction: `smalot/pdfparser` 2.12+
 - Optional, for PDF page rendering: poppler's `pdftoppm` (`brew install poppler` or `apt install poppler-utils`), or `ext-imagick` with Ghostscript

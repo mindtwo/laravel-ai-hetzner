@@ -94,8 +94,8 @@ Prompt caching is always active on Hetzner's Inference API under its zero-data-r
 ```php
 $response = (new ContractAnalysisAgent)->prompt($clauseText);
 
-$response->usage->promptTokens;          // Input tokens
-$response->usage->completionTokens;      // Output tokens
+$response->usage->inputTokens;          // Input tokens
+$response->usage->outputTokens;      // Output tokens
 $response->usage->cacheReadInputTokens;  // Cached input tokens (cached_tokens / cache_read_input_tokens)
 $response->usage->reasoningTokens;       // Reasoning tokens consumed
 ```

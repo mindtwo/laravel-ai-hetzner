@@ -13,7 +13,7 @@ $response = Embeddings::for([
 ])->generate(provider: 'hetzner');
 
 $vectors = $response->embeddings; // list<list<float>> (each 1024 floats)
-$tokens  = $response->tokens;     // Total input tokens billed
+$tokens  = $response->usage->inputTokens;     // Total input tokens billed
 ```
 
 Short aliases (`bge-m3`) and Hetzner's secondary catalog ID (`baai/bge-m3`) resolve to `BAAI/bge-m3` automatically.

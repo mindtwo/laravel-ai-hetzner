@@ -159,8 +159,8 @@ it('3. runs GLM 5.3 with reasoning effort and surfaces prompt cache and reasonin
     $response = $agent->prompt('What is 19 * 23?');
 
     expect($response->text)->toContain('437')
-        ->and($response->usage->promptTokens)->toBeGreaterThan(0)
-        ->and($response->usage->completionTokens)->toBeGreaterThan(0);
+        ->and($response->usage->inputTokens)->toBeGreaterThan(0)
+        ->and($response->usage->outputTokens)->toBeGreaterThan(0);
 });
 
 it('4. streams SSE deltas and usage from live chat completions', function () {
@@ -176,7 +176,7 @@ it('4. streams SSE deltas and usage from live chat completions', function () {
 
     expect($fullText)->not->toBe('')
         ->and($ends)->not->toBeEmpty()
-        ->and($ends[0]->usage->promptTokens)->toBeGreaterThan(0);
+        ->and($ends[0]->usage->inputTokens)->toBeGreaterThan(0);
 });
 
 it('5. executes strict JSON schema structured output on Chat Completions', function () {
@@ -462,7 +462,7 @@ it('13. handles live boundary & error cases: truncation, stop sequences, vision 
     };
 
     $shortResp = $truncated->prompt('Write 500 words about Linux kernels.');
-    expect($shortResp->usage->completionTokens)->toBeLessThanOrEqual(8);
+    expect($shortResp->usage->outputTokens)->toBeLessThanOrEqual(8);
 
     // 2. Stop sequence halts generation mid-sequence
     $stoppedAgent = new #[Provider('hetzner'), UseCheapestModel, Temperature(0.0), MaxTokens(60)] class implements Agent, HasProviderOptions

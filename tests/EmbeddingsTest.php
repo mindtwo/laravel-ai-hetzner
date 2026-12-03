@@ -34,7 +34,7 @@ it('generates bge-m3 embeddings without sending the unsupported dimensions param
 
     expect($response->embeddings)->toHaveCount(1)
         ->and($response->embeddings[0])->toHaveCount(1024)
-        ->and($response->tokens)->toBe(6);
+        ->and($response->usage->inputTokens)->toBe(6);
 
     Http::assertSent(static fn (Request $request): bool => $request->url() === 'https://inference.hetzner.com/v1/embeddings'
         && $request->header('Authorization') === ['Bearer htz-secret-token']

@@ -82,7 +82,24 @@ class ChatStream extends OpenRouterStream
         }
 
         try {
-            return json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+            $data = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+
+            // Prism stops at a tool-call finish chunk before reading the trailing usage chunk.
+            if (data_get($data, 'choices.0.finish_reason') === 'tool_calls') {
+                if (($usage = $this->extractUsage($data)) !== null) {
+                    $this->state->addUsage($usage);
+                }
+
+                while (! $stream->eof()) {
+                    $trailing = $this->parseNextDataLine($stream);
+
+                    if ($trailing !== null && ($usage = $this->extractUsage($trailing)) !== null) {
+                        $this->state->addUsage($usage);
+                    }
+                }
+            }
+
+            return $data;
         } catch (Throwable $e) {
             throw new PrismStreamDecodeException('Hetzner', $e);
         }

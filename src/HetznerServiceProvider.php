@@ -32,7 +32,7 @@ class HetznerServiceProvider extends ServiceProvider
 
         $this->callAfterResolving(AiManager::class, function (AiManager $manager): void {
             $manager->extend(self::DRIVER, fn (Application $app, array $config): HetznerProvider => new HetznerProvider(
-                new HetznerGateway($app->make(Dispatcher::class)),
+                new HetznerGateway,
                 $config,
                 $app->make(Dispatcher::class),
             ));

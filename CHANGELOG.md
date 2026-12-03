@@ -2,6 +2,11 @@
 
 All notable changes to `mindtwo/laravel-ai-hetzner` will be documented in this file.
 
+## Unreleased
+
+- Require Laravel AI SDK ^1.4 and replace its removed Prism bridge with a package-owned single-step adapter.
+- Delegate tool execution and approvals to the SDK and use its input/output token usage objects.
+
 ## 1.0.0 - 2026-12-03
 
 - Initial release of the `hetzner` driver for the Laravel AI SDK (`laravel/ai` ^0.3, `prism-php/prism` ^0.99.22).

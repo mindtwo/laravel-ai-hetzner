@@ -78,8 +78,8 @@ it('sends chat completions with bearer auth, custom headers, default options, an
     $response = agent(instructions: 'Reply in German.')->prompt('Hello!', provider: 'hetzner');
 
     expect($response->text)->toBe('Guten Tag aus Nuernberg!')
-        ->and($response->usage->promptTokens)->toBe(120)
-        ->and($response->usage->completionTokens)->toBe(24)
+        ->and($response->usage->inputTokens)->toBe(120)
+        ->and($response->usage->outputTokens)->toBe(24)
         ->and($response->usage->cacheWriteInputTokens)->toBe(16)
         ->and($response->usage->cacheReadInputTokens)->toBe(96)
         ->and($response->usage->reasoningTokens)->toBe(12);
