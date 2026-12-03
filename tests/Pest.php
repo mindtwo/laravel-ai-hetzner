@@ -8,6 +8,8 @@ use Mindtwo\LaravelAiHetzner\Tests\TestCase;
 
 uses(TestCase::class)->in(__DIR__);
 
+require_once __DIR__.'/Fixtures/Compatibility.php';
+
 /**
  * Build a minimal valid PDF binary (with or without a text layer).
  */
@@ -57,7 +59,7 @@ function fakeRenderer(int $pages = 1): PdfRenderer
                 throw UnsupportedAttachmentException::tooManyPages($filename, $maxPages);
             }
 
-            return array_map(static fn (int $page): string => "jpeg-page-{$page}", range(1, $this->pages));
+            return array_map(static fn (int $page): string => "jpeg-page-{$page}", ($this->pages === 0 ? [] : range(1, $this->pages)));
         }
 
         public function isAvailable(): bool

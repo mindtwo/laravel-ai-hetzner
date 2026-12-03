@@ -2,6 +2,7 @@
 
 namespace Mindtwo\LaravelAiHetzner\Attachments;
 
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Mindtwo\LaravelAiHetzner\Attachments\Renderers\RendererResolver;
 use Mindtwo\LaravelAiHetzner\Exceptions\UnsupportedAttachmentException;
@@ -29,6 +30,7 @@ class DocumentConverter
         'application/javascript',
         'application/x-httpd-php',
         'application/sql',
+        'application/x-sql',
     ];
 
     public function __construct(
@@ -62,8 +64,10 @@ class DocumentConverter
             foreach ($message->additionalContent as $part) {
                 if ($part instanceof Text) {
                     $estimatedBytes += strlen($part->text);
-                } elseif ($part instanceof Image && $part->hasRawContent()) {
-                    $estimatedBytes += (int) ceil(strlen((string) $part->rawContent()) * 4 / 3);
+                } elseif ($part instanceof Image) {
+                    $estimatedBytes += $part->base64 !== null
+                        ? strlen($part->base64)
+                        : ($part->isUrl() ? strlen((string) $part->url()) : (int) ceil(strlen((string) $part->rawContent()) * 4 / 3));
                 }
             }
         }
@@ -98,13 +102,25 @@ class DocumentConverter
             return [$this->wrap($filename, implode("\n\n", $document->chunks() ?? []))];
         }
 
+        if ($document->isUrl()) {
+            try {
+                $response = Http::timeout(30)->get((string) $document->url())->throw();
+            } catch (Throwable $e) {
+                throw UnsupportedAttachmentException::remoteDocumentDownloadFailed((string) $document->url(), $e);
+            }
+
+            $mime = $document->hasMimeType() ? $document->mimeType() : $response->header('Content-Type');
+            $cleanMime = strtolower(trim(explode(';', (string) $mime)[0]));
+            $document = Document::fromRawContent($response->body(), $cleanMime === '' || $cleanMime === 'application/octet-stream' ? null : $cleanMime);
+        }
+
         $content = $document->rawContent();
 
         if (blank($content)) {
             throw UnsupportedAttachmentException::emptyDocument($filename);
         }
 
-        $mimeType = strtolower((string) $document->mimeType());
+        $mimeType = strtolower(trim(explode(';', (string) $document->mimeType())[0]));
 
         return match (true) {
             $this->isText($mimeType) => [$this->wrap($filename, $this->toUtf8($content))],
@@ -127,6 +143,10 @@ class DocumentConverter
         }
 
         $pages = $this->renderers->resolve($options, $filename)->render($content, $filename, $options->maxPages, $options->dpi);
+
+        if ($pages === []) {
+            throw UnsupportedAttachmentException::renderFailed($filename, $options->renderer, 'No page images were produced.');
+        }
 
         $count = count($pages);
         $note = $text === ''

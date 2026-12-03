@@ -48,6 +48,10 @@ class PdftoppmRenderer implements PdfRenderer
             $pages = File::glob($directory.'/page-*.jpg');
             natsort($pages);
 
+            if ($pages === []) {
+                throw UnsupportedAttachmentException::renderFailed($filename, $this->name(), 'No page images were produced.');
+            }
+
             if (count($pages) > $maxPages) {
                 throw UnsupportedAttachmentException::tooManyPages($filename, $maxPages);
             }

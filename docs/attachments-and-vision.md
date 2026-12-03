@@ -6,7 +6,7 @@ The Hetzner Inference API enforces three platform rules for media and document i
 2. **No server-side file storage**: Consistent with zero data retention, Hetzner exposes no `/v1/files` endpoint and accepts no `file` content blocks.
 3. **32 MiB request ceiling**: Requests larger than 32 MiB are rejected with `413 Content Too Large`.
 
-`mindtwo/laravel-ai-hetzner` handles all three constraints on your application server before the HTTP request leaves.
+`mindtwo/laravel-ai-hetzner` handles all three constraints on your application server before the inference request leaves. Remote sources may be fetched first.
 
 ## Vision and automatic remote image inlining
 
@@ -28,7 +28,7 @@ $response = agent(instructions: 'Describe the architecture diagram.')
     );
 ```
 
-If outbound image fetching from your app server is undesired (for example, to prevent SSRF on untrusted user URLs), set `HETZNER_AI_INLINE_REMOTE_IMAGES=false` or `HetznerOptions::make()->inlineRemoteImages(false)`. Passing `Image::fromUrl()` will then throw `UnsupportedAttachmentException` pre-flight before any network call occurs.
+If outbound image fetching from your app server is undesired (for example, to prevent SSRF on untrusted user URLs), set `HETZNER_AI_INLINE_REMOTE_IMAGES=false` or `HetznerOptions::make()->inlineRemoteImages(false)`. Passing External HTTP(S) `Image::fromUrl()` links will then throw `UnsupportedAttachmentException` pre-flight before any network call occurs.
 
 ## Document attachment matrix
 
@@ -37,10 +37,10 @@ If outbound image fetching from your app server is undesired (for example, to pr
 | `text/*`, Markdown, JSON, `+json`, XML, `+xml`, YAML, CSV, SQL | Converted to UTF-8 (BOM stripped) and inlined as `<document name="...">...</document>` |
 | `application/pdf` | Converted according to the active `PdfMode` (`text`, `images`, or `both`) |
 | Binary office files (`DOCX`, `XLSX`, `PPTX`, archives) | Throws `UnsupportedAttachmentException` pre-flight; convert to Markdown or text first |
-| Provider file IDs (`Document::fromId()`) | Throws `UnsupportedAttachmentException` pre-flight (Hetzner has no file storage) |
-| Local / storage / uploaded images | Sent as base64 `image_url` parts in exact prompt order |
+| Provider file IDs (`Document::fromId()`, `Image::fromId()`) | Throws `UnsupportedAttachmentException` pre-flight (Hetzner has no file storage) |
+| Local / storage / uploaded images | Sent inline as base64 (part order is preserved in `chat` mode) |
 
-Multiple images, text documents, and PDFs can be combined in a single prompt. `MessageMap` preserves the exact interleaved sequence of parts so each `[filename.pdf, page 2 of 5]` label immediately precedes its rendered page JPEG.
+Multiple images, text documents, and PDFs can be combined in a single prompt. In `chat` mode, `MessageMap` preserves the exact interleaved sequence of parts so each `[filename.pdf, page 2 of 5]` label immediately precedes its rendered page JPEG. `responses` and `messages` use Prism's grouped text/image mapping, so page labels precede the image group rather than each individual image.
 
 ## PDF modes
 
@@ -75,7 +75,7 @@ HetznerOptions::make()
 
 ## Privacy-safe pre-flight failures
 
-Every attachment error—missing parser/renderer, scanned PDF without a text layer in `text` mode, password-protected or corrupted PDF, page count exceeding `max_pages`, or estimated payload exceeding `max_request_bytes` (32 MiB)—throws `Mindtwo\LaravelAiHetzner\Exceptions\UnsupportedAttachmentException` **before** any HTTP request is transmitted:
+Every attachment error—missing parser/renderer, scanned PDF without a text layer in `text` mode, password-protected or corrupted PDF, page count exceeding `max_pages`, or estimated payload exceeding `max_request_bytes` (32 MiB)—throws `Mindtwo\LaravelAiHetzner\Exceptions\UnsupportedAttachmentException` **before** any inference request is transmitted. Remote attachments still require a download from their source URL; HTTP failures and empty downloads are rejected before inference:
 
 ```php
 use Laravel\Ai\Files\Document;
@@ -87,7 +87,7 @@ try {
         [Document::fromStorage('reports/q4-scan.pdf')],
     );
 } catch (UnsupportedAttachmentException $e) {
-    report($e); // Guaranteed: zero bytes left your server
+    report($e); // The inference request was not sent; remote source downloads may already have occurred
 }
 ```
 

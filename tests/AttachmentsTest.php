@@ -2,6 +2,7 @@
 
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Laravel\Ai\Ai;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Contracts\HasProviderOptions;
 use Laravel\Ai\Enums\Lab;
@@ -168,4 +169,95 @@ it('validates unsupported documents, damaged pdfs, missing renderers, and real p
         expect($pages)->toHaveCount(2)
             ->and(substr($pages[0], 0, 3))->toBe("\xFF\xD8\xFF");
     }
+});
+
+it('fetches a remote image once and sniffs its bytes for extensionless downloads', function () {
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1cAAAAASUVORK5CYII=');
+    Http::fake(['cdn.example.org/download' => Http::response($png, 200, ['Content-Type' => 'application/octet-stream'])]);
+    fakeChatEndpoint();
+
+    agent()->prompt('Describe.', [Image::fromUrl('https://cdn.example.org/download')], provider: 'hetzner');
+
+    expect(capturedUserParts()[0]['image_url']['url'])->toStartWith('data:image/png;base64,');
+    Http::assertSentCount(2);
+});
+
+it('normalizes image data urls into base64 blocks for messages without downloading them', function () {
+    config()->set('ai.providers.hetzner.api', 'messages');
+    Http::fake(['inference.hetzner.com/v1/messages' => Http::response([
+        'id' => 'msg-1', 'type' => 'message', 'role' => 'assistant', 'model' => HetznerModel::Glm53Flash->value,
+        'content' => [['type' => 'text', 'text' => 'Processed']], 'stop_reason' => 'end_turn',
+        'usage' => ['input_tokens' => 1, 'output_tokens' => 1],
+    ])]);
+
+    agent()->prompt('Describe.', [Image::fromUrl('data:image/png;base64,'.base64_encode('png-bytes'))], provider: 'hetzner');
+
+    Http::assertSentCount(1);
+    Http::assertSent(static fn (Request $request): bool => data_get($request->data(), 'messages.0.content.1.source.type') === 'base64'
+        && data_get($request->data(), 'messages.0.content.1.source.data') === base64_encode('png-bytes'));
+});
+
+it('rejects invalid data urls and provider image ids before network traffic', function (string $input) {
+    try {
+        $image = $input === 'file-id' ? Image::fromId('file-abc') : Image::fromUrl($input);
+        agent()->prompt('Describe.', [$image], provider: 'hetzner');
+    } finally {
+        Http::assertNothingSent();
+    }
+})->with(['file-id', 'data:image/png;base64,%%%bad', 'data:image/png;base64,', 'data:text/plain;base64,YQ=='])
+    ->throws(UnsupportedAttachmentException::class);
+
+it('wraps remote image failures and rejects empty downloads', function (int $status) {
+    Http::fake(['cdn.example.org/bad.png' => Http::response('', $status)]);
+
+    expect(fn () => agent()->prompt('Describe.', [Image::fromUrl('https://cdn.example.org/bad.png')], provider: 'hetzner'))
+        ->toThrow(UnsupportedAttachmentException::class, 'Failed to download remote image');
+    Http::assertSentCount(1);
+})->with([200, 403, 500]);
+
+it('rejects failed remote document downloads instead of sending error pages to the model', function (int $status) {
+    Http::fake(['cdn.example.org/report.pdf' => Http::response('<html>Error</html>', $status, ['Content-Type' => 'text/html'])]);
+
+    expect(fn () => agent()->prompt('Read.', [Document::fromUrl('https://cdn.example.org/report.pdf')], provider: 'hetzner'))
+        ->toThrow(UnsupportedAttachmentException::class, 'Failed to download remote document');
+    Http::assertSentCount(1);
+})->with([403, 404, 500]);
+
+it('accepts remote text documents with parameterized mime types using one download', function () {
+    Http::fake(['cdn.example.org/report.json' => Http::response('{"value":0}', 200, ['Content-Type' => 'application/json; charset=utf-8'])]);
+    fakeChatEndpoint();
+
+    agent()->prompt('Read.', [Document::fromUrl('https://cdn.example.org/report.json')], provider: 'hetzner');
+
+    expect(capturedUserParts()[0]['text'])->toContain('report.json', '{"value":0}');
+    Http::assertSentCount(2);
+});
+
+it('accepts sql mime types and reports no text, too many pages, and unsupported binary documents', function () {
+    $converter = new DocumentConverter;
+    expect($converter->toText(PrismDocument::fromRawContent('select 1;', 'application/x-sql; charset=utf-8'))->text)->toContain('select 1;');
+    expect(fn () => $converter->toText(PrismDocument::fromRawContent(makePdf(), 'application/pdf')))
+        ->toThrow(UnsupportedAttachmentException::class, 'no extractable text layer');
+    expect(fn () => $converter->toText(PrismDocument::fromRawContent('binary', 'application/zip')))
+        ->toThrow(UnsupportedAttachmentException::class, 'cannot be sent directly');
+
+    useFakeRenderer(pages: 2);
+    config()->set('ai.providers.hetzner.attachments.pdf', 'images');
+    config()->set('ai.providers.hetzner.attachments.max_pages', 1);
+    expect(fn () => agent()->prompt('Read.', [Document::fromString(makePdf(), 'application/pdf')], provider: 'hetzner'))
+        ->toThrow(UnsupportedAttachmentException::class, '1-page limit');
+    Http::assertNothingSent();
+});
+
+it('rejects empty renders and large base64 images before inference', function () {
+    useFakeRenderer(pages: 0);
+    config()->set('ai.providers.hetzner.attachments.pdf', 'images');
+    expect(fn () => agent()->prompt('Read.', [Document::fromString(makePdf(), 'application/pdf')], provider: 'hetzner'))
+        ->toThrow(UnsupportedAttachmentException::class, 'No page images');
+
+    config()->set('ai.providers.hetzner.attachments.max_request_bytes', 1024);
+    Ai::forgetInstance('hetzner');
+    expect(fn () => agent()->prompt('Describe.', [Image::fromBase64(base64_encode(str_repeat('x', 2048)), 'image/png')], provider: 'hetzner'))
+        ->toThrow(UnsupportedAttachmentException::class, 'request limit (HTTP 413)');
+    Http::assertNothingSent();
 });

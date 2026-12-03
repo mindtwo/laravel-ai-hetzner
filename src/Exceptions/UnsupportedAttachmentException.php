@@ -31,6 +31,16 @@ class UnsupportedAttachmentException extends AiException
         ), previous: $previous);
     }
 
+    public static function invalidImageDataUrl(): self
+    {
+        return new self('Invalid image data URL: attach non-empty base64-encoded image content with an image MIME type.');
+    }
+
+    public static function remoteDocumentDownloadFailed(string $url, Throwable $previous): self
+    {
+        return new self(sprintf('Failed to download remote document [%s]: %s', $url, $previous->getMessage()), previous: $previous);
+    }
+
     public static function payloadTooLarge(int $bytes, int $maxBytes): self
     {
         return new self(sprintf(
@@ -82,7 +92,7 @@ class UnsupportedAttachmentException extends AiException
     public static function providerFile(string $fileId): self
     {
         return new self(sprintf(
-            'Document [%s] references a remote provider file ID. Hetzner Inference API has zero data retention and no file storage; attach the file content instead.',
+            'Attachment [%s] references a remote provider file ID. Hetzner Inference API has zero data retention and no file storage; attach the file content instead.',
             $fileId,
         ));
     }

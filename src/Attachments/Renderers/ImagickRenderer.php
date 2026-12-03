@@ -25,13 +25,16 @@ class ImagickRenderer implements PdfRenderer
             return false;
         }
 
+        $probe = new Imagick;
+
         try {
-            $probe = new Imagick;
             $probe->pingImageBlob(self::PROBE_PDF);
 
             return $probe->getNumberImages() === 1;
         } catch (ImagickException) {
             return false;
+        } finally {
+            $probe->clear();
         }
     }
 
@@ -50,8 +53,9 @@ class ImagickRenderer implements PdfRenderer
 
     public function render(string $pdf, string $filename, int $maxPages, int $dpi): array
     {
+        $document = new Imagick;
+
         try {
-            $document = new Imagick;
             $document->pingImageBlob($pdf);
             $pageCount = $document->getNumberImages();
             $document->clear();
@@ -60,7 +64,6 @@ class ImagickRenderer implements PdfRenderer
                 throw UnsupportedAttachmentException::tooManyPages($filename, $maxPages);
             }
 
-            $document = new Imagick;
             $document->setResolution($dpi, $dpi);
             $document->readImageBlob($pdf);
 
@@ -68,21 +71,30 @@ class ImagickRenderer implements PdfRenderer
 
             foreach ($document as $page) {
                 $page->setImageBackgroundColor('white');
-                $page = $page->mergeImageLayers(Imagick::LAYERMETHOD_FLATTEN);
-                $page->setImageFormat('jpeg');
-                $page->setImageCompressionQuality(85);
-                $pages[] = $page->getImageBlob();
+                $flattened = $page->mergeImageLayers(Imagick::LAYERMETHOD_FLATTEN);
+
+                try {
+                    $flattened->setImageFormat('jpeg');
+                    $flattened->setImageCompressionQuality(85);
+                    $pages[] = $flattened->getImageBlob();
+                } finally {
+                    $flattened->clear();
+                }
             }
 
-            $document->clear();
+            if ($pages === []) {
+                throw UnsupportedAttachmentException::renderFailed($filename, $this->name(), 'No page images were produced.');
+            }
 
             return $pages;
         } catch (ImagickException $e) {
             throw UnsupportedAttachmentException::renderFailed(
                 $filename,
                 $this->name(),
-                $e->getMessage().' (Imagick requires Ghostscript to rasterize PDFs.)',
+                $e->getMessage().' (Check Ghostscript and the ImageMagick PDF policy in policy.xml.)',
             );
+        } finally {
+            $document->clear();
         }
     }
 }
