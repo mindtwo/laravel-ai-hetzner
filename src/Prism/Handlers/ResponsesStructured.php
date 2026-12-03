@@ -4,9 +4,8 @@ namespace Mindtwo\LaravelAiHetzner\Prism\Handlers;
 
 use Illuminate\Http\Client\Response as ClientResponse;
 use Illuminate\Support\Arr;
+use Mindtwo\LaravelAiHetzner\Prism\Concerns\BuildsResponsesPayload;
 use Prism\Prism\Providers\OpenAI\Handlers\Structured as OpenAiStructured;
-use Prism\Prism\Providers\OpenAI\Maps\MessageMap;
-use Prism\Prism\Providers\OpenAI\Maps\ToolChoiceMap;
 use Prism\Prism\Structured\Request;
 
 /**
@@ -17,6 +16,8 @@ use Prism\Prism\Structured\Request;
  */
 class ResponsesStructured extends OpenAiStructured
 {
+    use BuildsResponsesPayload;
+
     protected function handleAutoMode(Request $request): ClientResponse
     {
         return $this->handleStructuredMode($request);
@@ -40,32 +41,7 @@ class ResponsesStructured extends OpenAiStructured
      */
     protected function sendRequest(Request $request, array $responseFormat): ClientResponse
     {
-        $tools = $this->buildTools($request);
-
-        /** @var ClientResponse $response */
-        $response = $this->client->post(
-            'responses',
-            array_merge([
-                'model' => $request->model(),
-                'input' => (new MessageMap($request->messages(), $request->systemPrompts()))(),
-            ], Arr::whereNotNull([
-                'max_output_tokens' => $request->maxTokens(),
-                'temperature' => $request->temperature(),
-                'top_p' => $request->topP(),
-                'metadata' => $request->providerOptions('metadata'),
-                'tools' => $tools === [] ? null : $tools,
-                'tool_choice' => $tools === [] ? null : ToolChoiceMap::map($request->toolChoice()),
-                'parallel_tool_calls' => $tools === [] ? null : ($request->providerOptions('parallel_tool_calls') ?? false),
-                'previous_response_id' => $request->providerOptions('previous_response_id'),
-                'truncation' => $request->providerOptions('truncation'),
-                'reasoning' => $request->providerOptions('reasoning'),
-                'seed' => $request->providerOptions('seed'),
-                'stop' => $request->providerOptions('stop'),
-                'text' => [
-                    'format' => $responseFormat,
-                ],
-            ]))
-        );
+        $response = $this->client->post('responses', $this->responsesPayload($request, $this->buildTools($request), $responseFormat));
 
         return $response;
     }

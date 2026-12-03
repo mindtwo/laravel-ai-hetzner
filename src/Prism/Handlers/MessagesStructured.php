@@ -3,9 +3,13 @@
 namespace Mindtwo\LaravelAiHetzner\Prism\Handlers;
 
 use Illuminate\Http\Client\PendingRequest;
+use Mindtwo\LaravelAiHetzner\Prism\Concerns\BuildsMessagesPayload;
 use Prism\Prism\Contracts\PrismRequest;
 use Prism\Prism\Providers\Anthropic\Handlers\Structured as AnthropicStructured;
+use Prism\Prism\Providers\Anthropic\Handlers\StructuredStrategies\JsonModeStructuredStrategy;
+use Prism\Prism\Providers\Anthropic\Handlers\StructuredStrategies\ToolStructuredStrategy;
 use Prism\Prism\Structured\Request as StructuredRequest;
+use Prism\Prism\Structured\ResponseBuilder;
 
 /**
  * Anthropic Messages structured output handler for Hetzner.
@@ -15,7 +19,9 @@ use Prism\Prism\Structured\Request as StructuredRequest;
  */
 class MessagesStructured extends AnthropicStructured
 {
-    public function __construct(PendingRequest $client, StructuredRequest $request)
+    use BuildsMessagesPayload;
+
+    public function __construct(protected PendingRequest $client, protected StructuredRequest $request)
     {
         $options = $request->providerOptions() ?? [];
 
@@ -24,19 +30,23 @@ class MessagesStructured extends AnthropicStructured
             $request->withProviderOptions($options);
         }
 
-        parent::__construct($client, $request);
+        $this->responseBuilder = new ResponseBuilder;
+        $this->strategy = $options['use_tool_calling']
+            ? new ToolStructuredStrategy($request)
+            : new JsonModeStructuredStrategy($request);
     }
 
     /**
-     * @param  StructuredRequest  $request
      * @return array<string, mixed>
      */
     #[\Override]
     public static function buildHttpRequestPayload(PrismRequest $request): array
     {
-        $payload = parent::buildHttpRequestPayload($request);
-        $payload['max_tokens'] = $request->maxTokens() ?? 4096;
+        $payload = self::messagesPayload($request);
+        $strategy = $request->providerOptions('use_tool_calling')
+            ? new ToolStructuredStrategy($request)
+            : new JsonModeStructuredStrategy($request);
 
-        return $payload;
+        return $strategy->mutatePayload($payload);
     }
 }

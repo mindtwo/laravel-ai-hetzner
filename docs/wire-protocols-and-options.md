@@ -66,14 +66,14 @@ class ContractAnalysisAgent implements Agent, HasProviderOptions
 | `reasoningEffort(ReasoningEffort\|string $effort)` | Set `none`, `low`, `medium`, or `high`; normalized automatically to the active wire protocol |
 | `withoutReasoning()` | Disable chain-of-thought reasoning (`reasoning_effort: "none"`) for low-latency answers |
 | `thinking(int $budgetTokens = 2048)` | Enable Anthropic-style extended thinking budget when using `messages` mode |
-| `seed(int $seed)` | Request reproducible completions (supported by `GLM-5.3`, `GLM-5.3-Flash`, and `Kolibri-1`) |
-| `stop(string\|array $stop)` | Set custom stop sequences |
+| `seed(int $seed)` | Request reproducible Chat Completions (supported by `GLM-5.3`, `GLM-5.3-Flash`, and `Kolibri-1`) |
+| `stop(string\|array $stop)` | Set custom stop sequences (`stop_sequences` on `messages`) |
 | `topP(float $topP)` | Set nucleus sampling probability |
 | `logprobs(bool $enabled = true, ?int $topLogprobs = null)` | Return token log-probabilities on `/v1/chat/completions` |
-| `jsonObject()` | Set `response_format: {"type": "json_object"}` |
+| `jsonObject()` | Set JSON object output on `chat` or `responses`; use `HasStructuredOutput` on `messages` |
 | `pdfMode(PdfMode\|string $mode, ?int $maxPages, ?int $dpi, ?string $renderer)` | Override PDF conversion settings for this agent without leaking `attachments` into the API body |
 | `inlineRemoteImages(bool $inline = true)` | Enable or disable automatic base64 inlining of remote `Image::fromUrl()` links |
-| `with(string $key, mixed $value)` | Pass any raw body parameter supported by Hetzner |
+| `with(string $key, mixed $value)` | Forward raw parameters for the selected endpoint; the caller must use fields supported by that endpoint |
 
 ## Cross-protocol reasoning normalization
 
@@ -81,15 +81,19 @@ When `HETZNER_AI_REASONING_EFFORT` or `HetznerOptions::make()->reasoningEffort(.
 
 | Active `ApiMode` | Sent request parameter | Response field parsed |
 |:-----------------|:-----------------------|:----------------------|
-| `chat` | `"reasoning_effort": "low"\|"medium"\|"high"` | `choices[0].message.reasoning` (`choices[0].delta.reasoning` when streaming) |
-| `responses` | `"reasoning": {"effort": "low"\|"medium"\|"high"}` | Output item with `"type": "reasoning"` |
+| `chat` | `"reasoning_effort": "none"\|"low"\|"medium"\|"high"` | `choices[0].message.reasoning` (`choices[0].delta.reasoning` when streaming) |
+| `responses` | `"reasoning": {"effort": "none"\|"low"\|"medium"\|"high"}` | Output item with `"type": "reasoning"` |
 | `messages` | `"thinking": {"type": "enabled", "budget_tokens": 1024\|4096\|8192}` | Content block with `"type": "thinking"` |
 
 All three chat models (`zai-org/GLM-5.3`, `zai-org/GLM-5.3-Flash`, and `Aleph-Alpha/Kolibri-1`) reason by default on Hetzner. When setting tight `#[MaxTokens]` budgets for short classifications or extractions on `Kolibri-1`, call `->withoutReasoning()` (`reasoning_effort: "none"`) so tokens are not spent on internal chain-of-thought steps.
 
+`withoutReasoning()` sends `thinking: {"type": "disabled"}` in `messages` mode, including when a connection has default thinking enabled. Enabled thinking reserves room for output: defaults grow `max_tokens` beyond the budget; an explicit output limit clamps the thinking budget. Limits at or below 1024 require reasoning to be disabled.
+
+Sampling (`top_p`, `temperature`, token limits) and raw provider parameters survive transport mapping. Raw `seed` / `logprobs` controls are forwarded, but their documented support is on Chat Completions; other endpoints may reject those fields. `jsonObject()` maps to `text.format` on Responses and is not supported on Messages. Package-only controls (`api`, `attachments`, `schema`, `use_tool_calling`) are removed before transmission. Agent options override equivalent connection defaults, including alternate reasoning syntax.
+
 ## Prompt caching and usage telemetry
 
-Prompt caching is always active on Hetzner's Inference API under its zero-data-retention policy (transient GPU KV-cache states expire automatically and are billed at discounted cached-input rates). Cached and reasoning token counts are mapped onto `$response->usage` across all three wire protocols and in streaming `StreamEnd` events:
+Prompt caching is always active on Hetzner's Inference API under its zero-data-retention policy (transient GPU KV-cache states expire automatically and are billed at discounted cached-input rates). Cached input token counts are mapped onto `$response->usage` and streaming `StreamEnd` events on all three protocols. `inputTokens` includes cache reads and writes. Reasoning token counts are mapped when reported; Messages does not report a separate reasoning-token count and returns `null`, even when thinking text is present:
 
 ```php
 $response = (new ContractAnalysisAgent)->prompt($clauseText);

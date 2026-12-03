@@ -3,6 +3,7 @@
 namespace Mindtwo\LaravelAiHetzner;
 
 use Generator;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Collection;
 use InvalidArgumentException;
@@ -11,6 +12,7 @@ use Laravel\Ai\Contracts\Gateway\StepTextGateway;
 use Laravel\Ai\Contracts\Providers\EmbeddingProvider;
 use Laravel\Ai\Contracts\Providers\TextProvider;
 use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Laravel\Ai\Gateway\StepContext;
 use Laravel\Ai\Gateway\StepResponse;
 use Laravel\Ai\Gateway\TextGenerationOptions;
@@ -28,6 +30,7 @@ use Laravel\Ai\Streaming\Events\TextDelta;
 use Laravel\Ai\Streaming\Events\ToolCall;
 use Laravel\Ai\ToolChoice;
 use Laravel\Ai\Tools\ToolNameResolver;
+use Mindtwo\LaravelAiHetzner\Enums\ApiMode;
 use Mindtwo\LaravelAiHetzner\Enums\HetznerModel;
 use Mindtwo\LaravelAiHetzner\Prism\Maps\LaravelExceptionMap;
 use Mindtwo\LaravelAiHetzner\Prism\Maps\LaravelMessageMap;
@@ -62,6 +65,8 @@ class HetznerGateway implements EmbeddingGateway, StepTextGateway
 
         try {
             $response = $request instanceof StructuredPendingRequest ? $request->asStructured() : $request->asText();
+        } catch (ConnectionException $e) {
+            throw new ProviderOverloadedException('Could not reach Hetzner provider ['.$provider->name().']: '.$e->getMessage(), previous: $e);
         } catch (PrismVendorException $e) {
             throw LaravelExceptionMap::toAiException($e, $provider, $model);
         }
@@ -86,6 +91,7 @@ class HetznerGateway implements EmbeddingGateway, StepTextGateway
             throw new InvalidArgumentException('Streaming structured output is not supported.');
         }
 
+        $mode = ApiMode::parse($request->providerOptions('api') ?? $provider->additionalConfiguration()['api'] ?? null);
         $text = $reasoning = '';
         $toolCalls = [];
         $finishReason = FinishReason::Unknown;
@@ -93,7 +99,7 @@ class HetznerGateway implements EmbeddingGateway, StepTextGateway
 
         try {
             foreach ($request->asStream() as $prismEvent) {
-                $event = LaravelStreamEventMap::toLaravelStreamEvent($invocationId, $prismEvent, $provider->name(), $model);
+                $event = LaravelStreamEventMap::toLaravelStreamEvent($invocationId, $prismEvent, $provider->name(), $model, $mode === ApiMode::Messages);
 
                 if ($event instanceof TextDelta) {
                     $text .= $event->delta;
@@ -110,6 +116,8 @@ class HetznerGateway implements EmbeddingGateway, StepTextGateway
                     yield $event;
                 }
             }
+        } catch (ConnectionException $e) {
+            throw new ProviderOverloadedException('Could not reach Hetzner provider ['.$provider->name().']: '.$e->getMessage(), previous: $e);
         } catch (PrismVendorException $e) {
             throw LaravelExceptionMap::toAiException($e, $provider, $model);
         }
@@ -268,6 +276,8 @@ class HetznerGateway implements EmbeddingGateway, StepTextGateway
 
         try {
             $response = $request->asEmbeddings();
+        } catch (ConnectionException $e) {
+            throw new ProviderOverloadedException('Could not reach Hetzner provider ['.$provider->name().']: '.$e->getMessage(), previous: $e);
         } catch (PrismVendorException $e) {
             throw LaravelExceptionMap::toAiException($e, $provider, $model);
         }
@@ -292,7 +302,7 @@ class HetznerGateway implements EmbeddingGateway, StepTextGateway
             array_filter(
                 [
                     ...$provider->additionalConfiguration(),
-                    'api_key' => $provider->providerCredentials()['key'] ?? null,
+                    'api_key' => $provider->providerCredentials()['key'] ?? '',
                 ],
                 static fn (mixed $value): bool => $value !== null,
             ),

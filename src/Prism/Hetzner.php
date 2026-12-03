@@ -12,6 +12,7 @@ use Mindtwo\LaravelAiHetzner\Attachments\ImageInliner;
 use Mindtwo\LaravelAiHetzner\Concerns\FailsOnRedirect;
 use Mindtwo\LaravelAiHetzner\Enums\ApiMode;
 use Mindtwo\LaravelAiHetzner\Enums\HetznerModel;
+use Mindtwo\LaravelAiHetzner\Exceptions\HetznerRequestException;
 use Mindtwo\LaravelAiHetzner\Prism\Handlers\ChatStream;
 use Mindtwo\LaravelAiHetzner\Prism\Handlers\ChatStructured;
 use Mindtwo\LaravelAiHetzner\Prism\Handlers\ChatText;
@@ -22,13 +23,12 @@ use Mindtwo\LaravelAiHetzner\Prism\Handlers\MessagesText;
 use Mindtwo\LaravelAiHetzner\Prism\Handlers\ResponsesStream;
 use Mindtwo\LaravelAiHetzner\Prism\Handlers\ResponsesStructured;
 use Mindtwo\LaravelAiHetzner\Prism\Handlers\ResponsesText;
+use Mindtwo\LaravelAiHetzner\Support\ApiError;
+use Mindtwo\LaravelAiHetzner\Support\ConnectionConfig;
 use Prism\Prism\Concerns\InitializesClient;
 use Prism\Prism\Embeddings\Request as EmbeddingsRequest;
 use Prism\Prism\Embeddings\Response as EmbeddingsResponse;
 use Prism\Prism\Exceptions\PrismException;
-use Prism\Prism\Exceptions\PrismProviderOverloadedException;
-use Prism\Prism\Exceptions\PrismRateLimitedException;
-use Prism\Prism\Exceptions\PrismRequestTooLargeException;
 use Prism\Prism\Providers\Provider;
 use Prism\Prism\Structured\Request as StructuredRequest;
 use Prism\Prism\Structured\Response as StructuredResponse;
@@ -54,6 +54,7 @@ class Hetzner extends Provider
         public readonly AttachmentOptions $attachments = new AttachmentOptions,
         protected DocumentConverter $documents = new DocumentConverter,
         protected ImageInliner $images = new ImageInliner,
+        public readonly int $timeout = 120,
     ) {}
 
     #[\Override]
@@ -108,50 +109,28 @@ class Hetzner extends Provider
         $status = $e->response->getStatusCode();
         $message = $this->extractErrorMessage($e->response);
 
-        if ($status === 429) {
-            if ($this->indicatesConsumptionCapExceeded($message)) {
-                throw PrismException::providerResponseError(sprintf(
-                    'Hetzner monthly consumption cap / quota exceeded for model [%s] (429): %s',
-                    $model,
-                    $message,
-                ));
-            }
+        $cap = $status === 402 || ($status === 429 && $this->indicatesConsumptionCapExceeded($message));
+        $retryAfter = null;
+        $header = $e->response->header('Retry-After');
 
-            $retryAfter = $e->response->header('Retry-After');
-
-            throw PrismRateLimitedException::make(
-                rateLimits: [],
-                retryAfter: $retryAfter !== '' ? (int) $retryAfter : null,
-            );
+        if ($status === 429 && $header !== '') {
+            $retryAfter = ctype_digit($header) ? (int) $header : (($date = strtotime($header)) !== false ? max(0, $date - time()) : null);
         }
 
-        match ($status) {
-            401 => throw PrismException::providerResponseError(sprintf(
-                'Hetzner rejected the request (401): %s. Check your HETZNER_AI_API_KEY (Bearer token) and verify that model [%s] is valid.',
-                $message,
-                $model,
-            )),
-            403 => throw PrismException::providerResponseError(sprintf(
-                'Hetzner denied access (403): %s',
-                $message,
-            )),
-            400, 404, 422 => throw PrismException::providerResponseError(sprintf(
-                'Hetzner rejected the request for model [%s] (%d): %s%s',
-                $model,
-                $status,
-                $message,
-                $this->contextualErrorHint($status, $model, $message),
-            )),
-            413 => throw PrismRequestTooLargeException::make('Hetzner (32 MiB limit)'),
-            502, 503, 504, 529 => throw PrismProviderOverloadedException::make('Hetzner'),
-            default => throw PrismException::providerRequestErrorWithDetails(
-                provider: 'Hetzner',
-                statusCode: $status,
-                errorType: is_array($e->response->json()) ? data_get($e->response->json(), 'error.type') : null,
-                errorMessage: $message,
-                previous: $e,
-            ),
+        $hint = $this->contextualErrorHint($status, $model, $message);
+        $hint .= match ($status) {
+            401 => ' Check your HETZNER_AI_API_KEY (Bearer token).',
+            413 => ' Hetzner enforces a 32 MiB request payload limit.',
+            default => '',
         };
+
+        throw new HetznerRequestException(
+            sprintf('Hetzner rejected the request for model [%s] (%d): %s%s', $model, $status, $message, $hint),
+            $status,
+            $e,
+            $cap,
+            $retryAfter,
+        );
     }
 
     /**
@@ -192,12 +171,13 @@ class Hetzner extends Provider
      */
     protected function mergeAndNormalizeOptions(string $model, ApiMode $mode, array $agentOptions): array
     {
-        $defaults = $this->defaultOptions;
-        $knownModel = HetznerModel::resolve($model);
+        $defaults = $this->normalizeReasoningEffort($this->defaultOptions);
+        $agentOptions = $this->normalizeReasoningEffort($agentOptions);
 
-        // Strip global reasoning defaults when targeting a non-reasoning model such as Kolibri 1.
-        if ($knownModel !== null && ! $knownModel->supportsReasoning()) {
-            unset($defaults['reasoning_effort'], $defaults['reasoning']);
+        if (array_key_exists('reasoning_effort', $agentOptions)) {
+            unset($defaults['thinking']);
+        } elseif (array_key_exists('thinking', $agentOptions)) {
+            unset($defaults['reasoning_effort']);
         }
 
         $options = array_replace_recursive($defaults, $agentOptions);
@@ -207,6 +187,19 @@ class Hetzner extends Provider
             ApiMode::Responses => $this->normalizeForResponses($options),
             ApiMode::Messages => $this->normalizeForMessages($options),
         };
+    }
+
+    protected function normalizeReasoningEffort(array $options): array
+    {
+        if (! isset($options['reasoning_effort']) && is_string(data_get($options, 'reasoning.effort'))) {
+            $options['reasoning_effort'] = $options['reasoning']['effort'];
+        }
+        unset($options['reasoning']['effort']);
+        if (($options['reasoning'] ?? null) === []) {
+            unset($options['reasoning']);
+        }
+
+        return $options;
     }
 
     /**
@@ -230,8 +223,8 @@ class Hetzner extends Provider
      */
     protected function normalizeForResponses(array $options): array
     {
-        if (isset($options['reasoning_effort']) && ! isset($options['reasoning'])) {
-            $options['reasoning'] = ['effort' => $options['reasoning_effort']];
+        if (isset($options['reasoning_effort'])) {
+            $options['reasoning']['effort'] = $options['reasoning_effort'];
         }
 
         unset($options['reasoning_effort'], $options['thinking']);
@@ -248,7 +241,9 @@ class Hetzner extends Provider
         if (isset($options['reasoning_effort']) && ! isset($options['thinking'])) {
             $effort = strtolower((string) $options['reasoning_effort']);
 
-            if ($effort !== 'none') {
+            if ($effort === 'none') {
+                $options['thinking'] = ['enabled' => false];
+            } else {
                 $budget = match ($effort) {
                     'low' => 1024,
                     'high' => 8192,
@@ -278,30 +273,14 @@ class Hetzner extends Provider
 
     protected function extractErrorMessage(Response $response): string
     {
-        $json = $response->json();
-
-        if (is_array($json)) {
-            $message = data_get($json, 'error.message') ?? data_get($json, 'message');
-
-            if (is_array($message)) {
-                return implode(', ', array_map('strval', $message));
-            }
-
-            if (is_string($message) && trim($message) !== '') {
-                return trim($message);
-            }
-        }
-
-        $plain = trim($response->body());
-
-        return $plain !== '' ? $plain : ($response->reason() ?: 'Unknown error');
+        return ApiError::fromResponse($response);
     }
 
     protected function indicatesConsumptionCapExceeded(string $message): bool
     {
         $lower = strtolower($message);
 
-        foreach (['consumption', 'spending', 'cost cap', 'monthly cap', 'budget', 'quota'] as $needle) {
+        foreach (['consumption cap', 'spending cap', 'cost cap', 'monthly', 'insufficient credits', 'credit balance', 'billing limit'] as $needle) {
             if (str_contains($lower, $needle)) {
                 return true;
             }
@@ -347,9 +326,11 @@ class Hetzner extends Provider
         return $this->baseClient()
             ->withHeaders($headers)
             ->withToken($this->apiKey)
-            ->withOptions(['allow_redirects' => false, ...$options])
+            ->timeout($this->timeout)
+            ->connectTimeout(min(10, $this->timeout))
+            ->withOptions([...$options, 'allow_redirects' => false])
             ->withResponseMiddleware($this->failOnRedirect(...))
             ->when($retry !== [], static fn (PendingRequest $client) => $client->retry(...$retry))
-            ->baseUrl($baseUrl ?? $this->url);
+            ->baseUrl(ConnectionConfig::baseUrl($baseUrl ?? $this->url));
     }
 }

@@ -6,81 +6,26 @@ use Laravel\Ai\Contracts\Providers\Provider;
 use Laravel\Ai\Exceptions\AiException;
 use Laravel\Ai\Exceptions\InsufficientCreditsException;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
-use Laravel\Ai\Exceptions\RateLimitedException;
+use Mindtwo\LaravelAiHetzner\Exceptions\HetznerRateLimitedException;
+use Mindtwo\LaravelAiHetzner\Exceptions\HetznerRequestException;
 use Prism\Prism\Exceptions\PrismException;
-use Prism\Prism\Exceptions\PrismProviderOverloadedException;
-use Prism\Prism\Exceptions\PrismRateLimitedException;
 
 class LaravelExceptionMap
 {
-    /**
-     * The patterns used to detect insufficient credits or quota errors from provider responses.
-     *
-     * @var list<string>
-     */
-    protected static array $insufficientCreditPatterns = [
-        'credit balance',
-        'insufficient',
-        'quota exceeded',
-        'exceeded your current quota',
-        'billing',
-    ];
-
-    /**
-     * Create a new AI exception from a Prism exception.
-     *
-     * @throws InsufficientCreditsException
-     * @throws ProviderOverloadedException
-     * @throws RateLimitedException
-     * @throws \Throwable Rethrows the previous exception when the message indicates a tool call failed.
-     */
     public static function toAiException(PrismException $e, Provider $provider, string $model): AiException
     {
-        if ($e instanceof PrismRateLimitedException) {
-            throw RateLimitedException::forProvider(
-                $provider->name(), $e->getCode(), $e->getPrevious()
-            );
-        }
-
-        if ($e instanceof PrismProviderOverloadedException) {
-            throw new ProviderOverloadedException(
-                'AI provider ['.$provider->name().'] is overloaded.',
-                code: $e->getCode(),
-                previous: $e->getPrevious());
-        }
-
-        if (str_starts_with($e->getMessage(), 'Calling ') &&
-            str_ends_with($e->getMessage(), 'tool failed') &&
-            $e->getPrevious() !== null) {
-            throw $e->getPrevious();
-        }
-
-        if (static::isInsufficientCreditsError($e)) {
-            throw InsufficientCreditsException::forProvider(
-                $provider->name(), $e->getCode(), $e->getPrevious()
-            );
-        }
-
-        return new AiException(
-            $e->getMessage(),
-            code: $e->getCode(),
-            previous: $e->getPrevious(),
-        );
-    }
-
-    /**
-     * Determine if the given exception indicates an insufficient credits or quota error.
-     */
-    protected static function isInsufficientCreditsError(PrismException $e): bool
-    {
-        $message = strtolower($e->getMessage());
-
-        foreach (static::$insufficientCreditPatterns as $pattern) {
-            if (str_contains($message, $pattern)) {
-                return true;
+        if ($e instanceof HetznerRequestException) {
+            if ($e->consumptionCapExceeded) {
+                return new InsufficientCreditsException($e->getMessage(), $e->getCode(), $e);
             }
+
+            return match ($e->getCode()) {
+                429 => new HetznerRateLimitedException($e->getMessage(), 429, $e, $e->retryAfter),
+                502, 503, 504, 529 => new ProviderOverloadedException($e->getMessage(), $e->getCode(), $e),
+                default => new AiException($e->getMessage(), $e->getCode(), $e),
+            };
         }
 
-        return false;
+        return new AiException($e->getMessage(), $e->getCode(), $e);
     }
 }

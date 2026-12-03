@@ -32,7 +32,7 @@ class LaravelStreamEventMap
     /**
      * Convert a Prism stream event to a Laravel AI SDK stream event.
      */
-    public static function toLaravelStreamEvent(string $invocationId, StreamEvent $event, string $provider, string $model): ?LaravelStreamEvent
+    public static function toLaravelStreamEvent(string $invocationId, StreamEvent $event, string $provider, string $model, bool $uncachedInput = false): ?LaravelStreamEvent
     {
         $id = strtolower($event->id);
 
@@ -46,7 +46,7 @@ class LaravelStreamEventMap
             $event instanceof ThinkingCompleteEvent => new ReasoningEnd($id, strtolower($event->reasoningId), $event->timestamp, $event->summary ?? null),
             $event instanceof ToolCallEvent => static::toToolCallEvent($event),
             $event instanceof ProviderToolStreamEvent => static::toProviderToolEvent($event, $provider),
-            $event instanceof StreamEndEvent => static::toStreamEndEvent($event),
+            $event instanceof StreamEndEvent => static::toStreamEndEvent($event, $uncachedInput),
             $event instanceof ErrorEvent => new Error($event->id, $event->errorType, $event->message, $event->recoverable, $event->timestamp, $event->metadata),
             default => null
         }, function ($event) use ($invocationId) {
@@ -85,12 +85,12 @@ class LaravelStreamEventMap
     /**
      * Convert the given event to a stream end event.
      */
-    protected static function toStreamEndEvent(StreamEndEvent $event): StreamEnd
+    protected static function toStreamEndEvent(StreamEndEvent $event, bool $uncachedInput): StreamEnd
     {
         return new StreamEnd(
             strtolower($event->id),
             $event->finishReason->value,
-            LaravelResponseMap::usage($event->usage),
+            LaravelResponseMap::usage($event->usage, $uncachedInput),
             $event->timestamp,
         );
     }

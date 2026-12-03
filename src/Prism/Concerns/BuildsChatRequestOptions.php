@@ -21,14 +21,14 @@ trait BuildsChatRequestOptions
         $tools = ToolMap::map($request->tools());
 
         return Arr::whereNotNull(array_merge(
-            $request->providerOptions() ?? [],
-            [
+            Arr::except($request->providerOptions() ?? [], ['api', 'attachments', 'schema', 'use_tool_calling']),
+            Arr::whereNotNull([
                 'temperature' => $request->temperature(),
                 'top_p' => $request->topP(),
                 'max_tokens' => $request->maxTokens(),
                 'tools' => $tools === [] ? null : $tools,
                 'tool_choice' => $tools === [] ? null : ToolChoiceMap::map($request->toolChoice()),
-            ],
+            ]),
             $additional,
         ));
     }

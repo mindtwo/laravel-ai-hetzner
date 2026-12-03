@@ -3,6 +3,7 @@
 namespace Mindtwo\LaravelAiHetzner\Prism\Maps;
 
 use BackedEnum;
+use Illuminate\Support\Arr;
 use Prism\Prism\Providers\OpenRouter\Maps\AudioMapper;
 use Prism\Prism\Providers\OpenRouter\Maps\DocumentMapper;
 use Prism\Prism\Providers\OpenRouter\Maps\ImageMapper;
@@ -36,7 +37,7 @@ class MessageMap extends OpenRouterMessageMap
                 continue;
             }
 
-            if ($text !== null) {
+            if ($text !== null && $text !== '') {
                 $parts[] = $this->textPart($text, $cacheControl);
                 [$text, $cacheControl] = [null, null];
             }
@@ -50,7 +51,7 @@ class MessageMap extends OpenRouterMessageMap
             };
         }
 
-        if ($text !== null) {
+        if ($text !== null && ($text !== '' || $parts === [])) {
             $parts[] = $this->textPart($text, $cacheControl);
         }
 
@@ -66,6 +67,6 @@ class MessageMap extends OpenRouterMessageMap
      */
     protected function textPart(string $text, ?array $cacheControl): array
     {
-        return array_filter(['type' => 'text', 'text' => $text, 'cache_control' => $cacheControl]);
+        return Arr::whereNotNull(['type' => 'text', 'text' => $text, 'cache_control' => $cacheControl]);
     }
 }

@@ -137,6 +137,7 @@ it('supports the anthropic messages api mode using bearer auth instead of x-api-
             && $request->header('anthropic-version') === ['2023-06-01']
             && ! $request->hasHeader('x-api-key')
             && $data['thinking'] === ['type' => 'enabled', 'budget_tokens' => 8192]
+            && $data['max_tokens'] > $data['thinking']['budget_tokens']
             && ! array_key_exists('reasoning_effort', $data);
     });
 });

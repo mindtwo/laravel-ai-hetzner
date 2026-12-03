@@ -103,10 +103,14 @@ Hetzner enforces the following platform limits per Inference Token (configurable
 | *(pre-flight)* | Invalid PDF, remote image URL (when disabled), or >32 MiB attachment | `UnsupportedAttachmentException` | **No** (keeps EU documents on-prem) |
 | `400`, `404`, `422` | Malformed body, unsupported parameter, or chat/embedding model route mismatch | `AiException` (with model/route hint) | No |
 | `401`, `403` | Invalid Bearer token or unauthorized model | `AiException` | No |
-| `413` | Payload exceeds 32 MiB | `AiException` (`PrismRequestTooLargeException`) | No |
-| `429` (RPM) | Per-minute rate limit reached (`Retry-After` respected) | `RateLimitedException` | **Yes** |
-| `429` (EUR cap) | Monthly EUR consumption cap exhausted on this Inference Token | `InsufficientCreditsException` | **Yes** |
+| `413` | Payload exceeds 32 MiB | `AiException` (status and original request exception preserved) | No |
+| `429` (RPM) | Per-minute rate limit reached (`Retry-After` exposed as seconds, without automatic waiting) | `RateLimitedException` | **Yes** |
+| `402` / `429` (EUR cap) | Monthly EUR consumption cap exhausted on this Inference Token | `InsufficientCreditsException` | **Yes** |
 | `502`, `503`, `504`, `529` | Upstream overload or 300-second gateway timeout | `ProviderOverloadedException` | **Yes** |
+
+`HetznerRateLimitedException` extends the SDK's `RateLimitedException` and exposes `retryAfter` (seconds or `null`), including HTTP-date headers. The SDK may immediately try the next provider; this driver does not sleep or retry automatically. DNS, connection, and client-timeout failures map to `ProviderOverloadedException` and can fail over too. HTTP status and the original cause remain in the exception chain. Authorization failures remain non-failoverable, even when their message contains words such as “insufficient” or “billing”.
+
+Standalone Prism requests throw `HetznerRequestException`, a `PrismException` subclass carrying HTTP status, cause, `retryAfter`, and the consumption-cap classification. Client utilities throw `HetznerApiException` with the original cause.
 
 ### Multi-token EU failover pattern
 

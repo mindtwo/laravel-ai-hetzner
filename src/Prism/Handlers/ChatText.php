@@ -6,6 +6,7 @@ use Illuminate\Http\Client\Response;
 use Mindtwo\LaravelAiHetzner\Prism\Concerns\BuildsChatRequestOptions;
 use Mindtwo\LaravelAiHetzner\Prism\Concerns\ExtractsChatUsage;
 use Mindtwo\LaravelAiHetzner\Prism\Maps\MessageMap;
+use Mindtwo\LaravelAiHetzner\Support\ApiError;
 use Prism\Prism\Enums\FinishReason;
 use Prism\Prism\Exceptions\PrismException;
 use Prism\Prism\Providers\OpenRouter\Handlers\Text as OpenRouterText;
@@ -59,6 +60,10 @@ class ChatText extends OpenRouterText
      */
     protected function validateResponse(array $data): void
     {
+        if (isset($data['error'])) {
+            throw new PrismException('Hetzner Error: '.ApiError::message($data));
+        }
+
         if ($data === []) {
             throw PrismException::providerResponseError('Hetzner Error: Empty response');
         }

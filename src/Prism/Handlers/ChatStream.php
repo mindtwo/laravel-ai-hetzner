@@ -6,6 +6,7 @@ use Generator;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Str;
 use Mindtwo\LaravelAiHetzner\Prism\Concerns\BuildsChatRequestOptions;
+use Mindtwo\LaravelAiHetzner\Prism\Concerns\ExtractsChatUsage;
 use Mindtwo\LaravelAiHetzner\Prism\Maps\MessageMap;
 use Prism\Prism\Exceptions\PrismStreamDecodeException;
 use Prism\Prism\Providers\OpenRouter\Handlers\Stream as OpenRouterStream;
@@ -19,6 +20,7 @@ use Throwable;
 class ChatStream extends OpenRouterStream
 {
     use BuildsChatRequestOptions;
+    use ExtractsChatUsage;
 
     /**
      * @return Generator<StreamEvent>
@@ -116,12 +118,6 @@ class ChatStream extends OpenRouterStream
             return null;
         }
 
-        return new Usage(
-            promptTokens: (int) data_get($usage, 'prompt_tokens', 0),
-            completionTokens: (int) data_get($usage, 'completion_tokens', 0),
-            cacheWriteInputTokens: (int) data_get($usage, 'prompt_tokens_details.created_cache_tokens', 0),
-            cacheReadInputTokens: (int) data_get($usage, 'prompt_tokens_details.cached_tokens', 0),
-            thoughtTokens: (int) data_get($usage, 'completion_tokens_details.reasoning_tokens', 0),
-        );
+        return $this->extractChatUsage($data);
     }
 }
