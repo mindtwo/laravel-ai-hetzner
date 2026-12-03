@@ -2,10 +2,17 @@
 
 All notable changes to `mindtwo/laravel-ai-hetzner` will be documented in this file.
 
-## Unreleased
+## 2.0.0 - 2026-12-03
 
-- Require Laravel AI SDK ^1.4 and replace its removed Prism bridge with a package-owned single-step adapter.
-- Delegate tool execution and approvals to the SDK and use its input/output token usage objects.
+### Breaking changes
+
+- Require Laravel AI SDK ^1.4 instead of ^0.3 and replace its removed Prism bridge with a package-owned single-step adapter.
+- Delegate tool execution and approvals to the SDK and use its input/output token usage objects. Read `usage->inputTokens` / `usage->outputTokens` instead of `promptTokens` / `completionTokens`, and `EmbeddingsResponse::usage->inputTokens` instead of `tokens`.
+- Preserve SDK agent and embedding timeouts. `HETZNER_AI_TIMEOUT` configures client utilities and standalone Prism requests; set SDK timeouts explicitly with `timeout:` or `#[Timeout]`.
+- Expose standalone Prism HTTP failures as `HetznerRequestException`, a `PrismException` subclass preserving status, cause, consumption-cap classification, and retry metadata.
+
+### Fixes
+
 - Fix remote attachment downloads, data-URL conversion, MIME normalization, image-ID rejection, payload checks, and PDF renderer cleanup.
 - Preserve generation options across protocols, normalize reasoning overrides, keep Messages tools with structured output, and align usage totals.
 - Preserve HTTP error causes and retry metadata, distinguish financial caps from RPM limits, and support connection-error failover.
