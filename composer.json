@@ -1,0 +1,98 @@
+{
+    "name": "mindtwo/laravel-ai-hetzner",
+    "type": "library",
+    "description": "Laravel AI SDK driver for the Hetzner Inference API: GDPR-compliant, EU-hosted open-weight models (GLM 5.3, Kolibri 1, BGE-M3) via Chat Completions, Responses, Anthropic Messages, Embeddings, and Token Counting.",
+    "keywords": [
+        "laravel",
+        "laravel-ai",
+        "laravel-ai-sdk",
+        "prism",
+        "hetzner",
+        "hetzner-ai",
+        "hetzner-cloud",
+        "hetzner-inference-api",
+        "gdpr",
+        "dsgvo",
+        "european-ai",
+        "open-weight",
+        "glm",
+        "kolibri",
+        "aleph-alpha",
+        "bge-m3",
+        "embeddings",
+        "llm"
+    ],
+    "homepage": "https://github.com/mindtwo/laravel-ai-hetzner",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "mindtwo GmbH",
+            "email": "info@mindtwo.de",
+            "homepage": "https://www.mindtwo.de",
+            "role": "Developer"
+        },
+        {
+            "name": "Jonas Emde",
+            "email": "emde@mindtwo.de",
+            "role": "Developer"
+        }
+    ],
+    "require": {
+        "php": "^8.3",
+        "illuminate/console": "^12.0|^13.0",
+        "illuminate/contracts": "^12.0|^13.0",
+        "illuminate/http": "^12.0|^13.0",
+        "illuminate/process": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0",
+        "laravel/ai": "^0.3",
+        "prism-php/prism": "^0.99.22"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.0",
+        "laravel/pint": "^1.17",
+        "orchestra/testbench": "^10.0|^11.0",
+        "pestphp/pest": "^4.0",
+        "smalot/pdfparser": "^2.12"
+    },
+    "suggest": {
+        "smalot/pdfparser": "Extracts the PDF text layer for attachments.pdf \"text\" and \"both\" modes (^2.12).",
+        "ext-imagick": "Renders PDF pages to images for attachments.pdf \"images\" and \"both\" modes (requires Ghostscript, or install poppler for pdftoppm)."
+    },
+    "autoload": {
+        "psr-4": {
+            "Mindtwo\\LaravelAiHetzner\\": "src"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Mindtwo\\LaravelAiHetzner\\Tests\\": "tests"
+        }
+    },
+    "scripts": {
+        "test": "pest --testsuite=Unit",
+        "test:live": "pest --testsuite=Integration",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "format": "pint"
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "1.0-dev"
+        },
+        "laravel": {
+            "providers": [
+                "Mindtwo\\LaravelAiHetzner\\HetznerServiceProvider"
+            ],
+            "aliases": {
+                "Hetzner": "Mindtwo\\LaravelAiHetzner\\Facades\\Hetzner"
+            }
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
