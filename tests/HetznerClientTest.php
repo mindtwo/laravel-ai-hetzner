@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Mindtwo\LaravelAiHetzner\Attachments\PdfMode;
 use Mindtwo\LaravelAiHetzner\Enums\ApiMode;
@@ -148,3 +149,58 @@ it('fails hetzner:status when the configured default model is not served', funct
 
     $this->artisan('hetzner:status')->assertFailed();
 });
+
+it('honors dotted context window overrides without fetching models', function () {
+    config()->set('ai.providers.hetzner.models.context_windows', ['zai-org/GLM-5.3' => 999, 'custom/model.v2' => 555]);
+    expect(Hetzner::contextWindow('glm'))->toBe(999)
+        ->and(Hetzner::contextWindow('custom/model.v2'))->toBe(555);
+    Http::assertNothingSent();
+});
+
+it('discovers custom model context windows for token checks and distinguishes unknown windows', function () {
+    Http::fake([
+        'inference.hetzner.com/v1/models' => Http::response(['data' => [
+            ['id' => 'custom/model.v2', 'max_model_len' => 2048], ['id' => 'custom/unknown'],
+        ]]),
+        'inference.hetzner.com/v1/messages/count_tokens' => Http::response(['input_tokens' => 50]),
+    ]);
+    expect(Hetzner::countTokens('Hello', model: 'custom/model.v2')->contextWindow)->toBe(2048);
+    expect(fn () => Hetzner::contextWindow('custom/unknown'))->toThrow(HetznerApiException::class, 'is served');
+    expect(fn () => Hetzner::contextWindow('custom/missing'))->toThrow(HetznerApiException::class, 'does not currently serve');
+});
+
+it('uses the same base url for prompts, embeddings and client tools', function (string $base, string $normalized) {
+    config()->set('ai.providers.hetzner.url', $base);
+    Http::fake([
+        $normalized.'/models' => Http::response(['data' => []]),
+        $normalized.'/embeddings' => Http::response(['data' => [['index' => 0, 'embedding' => array_fill(0, 1024, 0.1)]], 'usage' => ['total_tokens' => 1]]),
+        $normalized.'/chat/completions' => Http::response([
+            'id' => 'chat-1', 'model' => 'test', 'choices' => [['message' => ['content' => 'ok'], 'finish_reason' => 'stop']],
+            'usage' => ['prompt_tokens' => 1, 'completion_tokens' => 1],
+        ]),
+    ]);
+    Hetzner::models();
+    expect(\Laravel\Ai\agent()->prompt('Hi', provider: 'hetzner')->text)->toBe('ok');
+    Http::assertSentCount(2);
+})->with([
+    ['https://inference.hetzner.com', 'https://inference.hetzner.com/v1'],
+    ['https://proxy.test/custom/api/', 'https://proxy.test/custom/api'],
+]);
+
+it('reports status with one catalog request and handles invalid connections cleanly', function () {
+    Http::fake(['inference.hetzner.com/v1/models' => Http::response(['data' => [['id' => 'zai-org/GLM-5.3-Flash']]])]);
+    $this->artisan('hetzner:status')->expectsOutputToContain('BAAI/bge-m3 not served')->assertSuccessful();
+    Http::assertSentCount(1);
+    $this->artisan('hetzner:status nonexistent')->expectsOutputToContain('nonexistent')->assertFailed();
+});
+
+it('wraps client HTTP failures with status and cause', function (int $status) {
+    Http::fake(['inference.hetzner.com/v1/models' => Http::response(['error' => ['message' => 'bad request']], $status)]);
+    try {
+        Hetzner::models();
+        test()->fail('Expected an API exception.');
+    } catch (HetznerApiException $e) {
+        expect($e->getPrevious())->toBeInstanceOf(RequestException::class)
+            ->and($e->getMessage())->toContain((string) $status);
+    }
+})->with([401, 413, 429, 504]);

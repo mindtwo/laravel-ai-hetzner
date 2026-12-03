@@ -8,6 +8,7 @@ use Mindtwo\LaravelAiHetzner\Attachments\Renderers\ImagickRenderer;
 use Mindtwo\LaravelAiHetzner\Attachments\Renderers\PdftoppmRenderer;
 use Mindtwo\LaravelAiHetzner\Client\HetznerManager;
 use Mindtwo\LaravelAiHetzner\Client\ModelInfo;
+use Mindtwo\LaravelAiHetzner\Support\ConnectionConfig;
 use Smalot\PdfParser\Parser;
 use Throwable;
 
@@ -19,47 +20,59 @@ class HetznerStatusCommand extends Command
 
     public function handle(HetznerManager $manager): int
     {
-        $client = $manager->connection((string) $this->argument('connection'));
-        $config = (array) config('ai.providers.'.$client->connection);
-        $attachments = AttachmentOptions::fromArray(is_array($config['attachments'] ?? null) ? $config['attachments'] : []);
+        try {
+            $client = $manager->connection((string) $this->argument('connection'));
+            $config = ConnectionConfig::resolve(
+                (array) config('ai.providers.'.$client->connection),
+                (array) config('ai-hetzner'),
+            );
+            $attachments = AttachmentOptions::fromArray(is_array($config['attachments'] ?? null) ? $config['attachments'] : []);
+            $mode = $client->apiMode();
+        } catch (Throwable $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
+
         $hasToken = trim((string) ($config['key'] ?? '')) !== '';
-        $healthy = $hasToken && $client->health();
+        $healthy = false;
+        $models = collect();
+        $failure = 'missing token';
 
-        $rows = [
-            ['Connection', $client->connection],
-            ['Base URL', (string) ($config['url'] ?? 'https://inference.hetzner.com/v1')],
-            ['Wire API', $client->apiMode()->value],
-            ['Inference Token', $hasToken ? '<info>configured</info>' : '<error>missing</error>'],
-            ['API Reachability', $healthy ? '<info>ok</info>' : '<error>unreachable / unauthorized</error>'],
-        ];
-
-        $defaultModelServed = false;
-        $embeddingsModelServed = false;
-        $embeddingsModel = $client->resolveModel((string) data_get($config, 'models.embeddings.default', 'BAAI/bge-m3'));
-
-        if ($healthy) {
+        if ($hasToken) {
             try {
                 $models = $client->uniqueModels();
-                $defaultModelServed = $models->contains(fn (ModelInfo $m): bool => $m->matches($client->model()));
-                $embeddingsModelServed = $models->contains(fn (ModelInfo $m): bool => $m->matches($embeddingsModel));
-
-                $rows[] = ['Available Models', $models->isEmpty() ? '(none)' : $models->map(
-                    static fn (ModelInfo $m): string => $m->contextWindow !== null
-                        ? sprintf('%s (%s tokens)', $m->canonicalId, number_format($m->contextWindow))
-                        : $m->canonicalId
-                )->implode(', ')];
+                $healthy = true;
             } catch (Throwable $e) {
-                $rows[] = ['Available Models', '<error>'.$e->getMessage().'</error>'];
+                $failure = $e->getMessage();
             }
         }
 
+        $embeddingsModel = $client->resolveModel((string) data_get($config, 'models.embeddings.default', 'BAAI/bge-m3'));
+        $defaultModelServed = $models->contains(fn (ModelInfo $m): bool => $m->matches($client->model()));
+        $embeddingsModelServed = $models->contains(fn (ModelInfo $m): bool => $m->matches($embeddingsModel));
+        $unavailable = $healthy ? ' <error>not served</error>' : ' <comment>unverified</comment>';
+
+        $rows = [
+            ['Connection', $client->connection],
+            ['Base URL', ConnectionConfig::baseUrl((string) ($config['url'] ?? ''))],
+            ['Wire API', $mode->value],
+            ['Inference Token', $hasToken ? '<info>configured</info>' : '<error>missing</error>'],
+            ['API Reachability', $healthy ? '<info>ok</info>' : '<error>'.$failure.'</error>'],
+            ['Available Models', $healthy ? ($models->isEmpty() ? '(none)' : $models->map(
+                static fn (ModelInfo $m): string => $m->contextWindow !== null
+                    ? sprintf('%s (%s tokens)', $m->canonicalId, number_format($m->contextWindow))
+                    : $m->canonicalId
+            )->implode(', ')) : '(unverified)'],
+        ];
+
         $rows[] = [
             'Default Text Model',
-            $client->model().($defaultModelServed ? ' <info>served</info>' : ' <error>not served</error>'),
+            $client->model().($defaultModelServed ? ' <info>served</info>' : $unavailable),
         ];
         $rows[] = [
             'Embeddings Model',
-            $embeddingsModel.($embeddingsModelServed ? ' <info>served</info>' : ' <comment>unverified</comment>'),
+            $embeddingsModel.($embeddingsModelServed ? ' <info>served</info>' : $unavailable),
         ];
         $rows[] = ['Remote Image Inlining', $attachments->inlineRemoteImages ? 'enabled (base64)' : 'disabled'];
         $rows[] = ['PDF Mode', $attachments->pdf->value];
@@ -69,7 +82,7 @@ class HetznerStatusCommand extends Command
             'PDF Images: imagick',
             (new ImagickRenderer)->isAvailable()
                 ? 'available'
-                : (extension_loaded('imagick') ? 'not usable (Ghostscript missing)' : 'not installed'),
+                : (extension_loaded('imagick') ? 'not usable (check Ghostscript and ImageMagick policy.xml)' : 'not installed'),
         ];
 
         $this->table(['Check', 'Status'], $rows);

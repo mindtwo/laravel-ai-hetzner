@@ -12,6 +12,8 @@ use Mindtwo\LaravelAiHetzner\Concerns\FailsOnRedirect;
 use Mindtwo\LaravelAiHetzner\Enums\ApiMode;
 use Mindtwo\LaravelAiHetzner\Enums\HetznerModel;
 use Mindtwo\LaravelAiHetzner\Exceptions\HetznerApiException;
+use Mindtwo\LaravelAiHetzner\Support\ApiError;
+use Mindtwo\LaravelAiHetzner\Support\ConnectionConfig;
 use Prism\Prism\Exceptions\PrismException;
 use Throwable;
 
@@ -111,7 +113,7 @@ class HetznerClient
     {
         $resolved = $this->resolveModel($model ?? $this->model());
 
-        $configured = data_get($this->config, 'models.context_windows.'.$resolved);
+        $configured = data_get($this->config, ['models', 'context_windows', $resolved]);
         if (is_numeric($configured)) {
             return (int) $configured;
         }
@@ -126,6 +128,10 @@ class HetznerClient
 
         if ($match !== null && $match->contextWindow !== null) {
             return $match->contextWindow;
+        }
+
+        if ($match !== null) {
+            throw HetznerApiException::contextWindowUnknown($this->connection, $resolved);
         }
 
         throw HetznerApiException::modelNotAvailable(
@@ -192,33 +198,16 @@ class HetznerClient
      */
     public function resolveModel(HetznerModel|string $model): string
     {
-        if ($model instanceof HetznerModel) {
-            return $model->value;
-        }
-
-        $trimmed = trim($model);
-        $aliases = (array) data_get($this->config, 'models.aliases', []);
-
-        foreach ($aliases as $alias => $target) {
-            if (is_string($alias) && is_string($target) && strtolower($alias) === strtolower($trimmed)) {
-                return $target;
-            }
-        }
-
-        $resolved = HetznerModel::resolve($trimmed);
-
-        return $resolved !== null ? $resolved->value : $trimmed;
+        return HetznerModel::resolveIdentifier($model, (array) data_get($this->config, 'models.aliases', []));
     }
 
     protected function resolveContextWindowWithoutFailing(string $resolvedModel): int
     {
-        $configured = data_get($this->config, 'models.context_windows.'.$resolvedModel);
-
-        if (is_numeric($configured)) {
-            return (int) $configured;
+        try {
+            return $this->contextWindow($resolvedModel);
+        } catch (Throwable) {
+            return 262_144;
         }
-
-        return HetznerModel::resolve($resolvedModel)?->contextWindow() ?? 262_144;
     }
 
     protected function get(string $endpoint): Response
@@ -259,14 +248,7 @@ class HetznerClient
 
             return $response->throw();
         } catch (RequestException $e) {
-            $json = $e->response->json();
-            $message = is_array($json)
-                ? (data_get($json, 'error.message') ?? data_get($json, 'message'))
-                : null;
-
-            if (! is_string($message) || trim($message) === '') {
-                $message = trim($e->response->body()) ?: $e->response->reason();
-            }
+            $message = ApiError::fromResponse($e->response);
 
             throw HetznerApiException::requestFailed(
                 $this->connection,
@@ -294,11 +276,7 @@ class HetznerClient
 
     protected function endpointUrl(string $endpoint): string
     {
-        $base = rtrim((string) ($this->config['url'] ?? 'https://inference.hetzner.com/v1'), '/');
-
-        if (! str_ends_with($base, '/v1')) {
-            $base .= '/v1';
-        }
+        $base = ConnectionConfig::baseUrl((string) ($this->config['url'] ?? 'https://inference.hetzner.com/v1'));
 
         return $base.'/'.ltrim((string) preg_replace('#^/?v1/#', '', $endpoint), '/');
     }

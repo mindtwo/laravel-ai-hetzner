@@ -5,6 +5,7 @@ namespace Mindtwo\LaravelAiHetzner\Client;
 use Illuminate\Contracts\Config\Repository;
 use Mindtwo\LaravelAiHetzner\Exceptions\HetznerApiException;
 use Mindtwo\LaravelAiHetzner\HetznerServiceProvider;
+use Mindtwo\LaravelAiHetzner\Support\ConnectionConfig;
 
 /**
  * Resolves HetznerClient instances per configured `ai.providers.*` connection.
@@ -32,7 +33,7 @@ class HetznerManager
             throw HetznerApiException::unknownConnection($name);
         }
 
-        return $this->clients[$name] ??= new HetznerClient($name, $config);
+        return $this->clients[$name] ??= new HetznerClient($name, ConnectionConfig::resolve($config, (array) $this->config->get('ai-hetzner')));
     }
 
     /**

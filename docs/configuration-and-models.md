@@ -13,16 +13,16 @@ Only an Inference Token from the Hetzner Console is required to start sending re
 | `HETZNER_AI_URL` | `https://inference.hetzner.com/v1` | Base URL of the Hetzner Inference API (including `/v1`) |
 | `HETZNER_AI_API` | `chat` | Default wire protocol: `chat`, `responses`, or `messages` |
 | `HETZNER_AI_ANTHROPIC_VERSION` | `2023-06-01` | `anthropic-version` header sent on `/v1/messages` and `/v1/messages/count_tokens` |
-| `HETZNER_AI_TIMEOUT` | `120` | Default HTTP timeout in seconds (Hetzner enforces a 300-second gateway ceiling) |
+| `HETZNER_AI_TIMEOUT` | `120` | Timeout for client utilities and standalone Prism. SDK agents and embeddings keep their explicit SDK timeouts; see below. |
 | `HETZNER_AI_MODEL` | `zai-org/GLM-5.3-Flash` | Default text generation model (`models.text.default`) |
 | `HETZNER_AI_CHEAPEST_MODEL` | `Aleph-Alpha/Kolibri-1` | Cheapest text tier (`models.text.cheapest`) |
 | `HETZNER_AI_SMARTEST_MODEL` | `zai-org/GLM-5.3` | Smartest text tier (`models.text.smartest`) |
-| `HETZNER_AI_VISION_MODEL` | `zai-org/GLM-5.3-Flash` | Vision-capable text model (`models.text.vision`) |
+| `HETZNER_AI_VISION_MODEL` | `zai-org/GLM-5.3-Flash` | Manual vision model helper (`models.text.vision`); select it explicitly when prompting |
 | `HETZNER_AI_EMBEDDINGS_MODEL` | `BAAI/bge-m3` | Default embedding model (`models.embeddings.default`) |
 | `HETZNER_AI_EMBEDDINGS_DIMENSIONS` | `1024` | Expected vector dimensions for the default embedding model |
 | `HETZNER_AI_EMBEDDINGS_SEND_DIMENSIONS` | `null` (auto) | Boolean override controlling whether `dimensions` is sent to `/v1/embeddings` |
 | `HETZNER_AI_EMBEDDINGS_ENCODING_FORMAT` | `null` | Optional `/v1/embeddings` encoding format (`float` or `base64`) |
-| `HETZNER_AI_REASONING_EFFORT` | `null` | Global reasoning effort default (`low`, `medium`, or `high`) |
+| `HETZNER_AI_REASONING_EFFORT` | `null` | Global reasoning effort default (`none`, `low`, `medium`, or `high`) |
 | `HETZNER_AI_SEED` | `null` | Global deterministic sampling seed |
 | `HETZNER_AI_INLINE_REMOTE_IMAGES` | `true` | Download and base64-encode external `Image::fromUrl()` attachments before sending |
 | `HETZNER_AI_PDF_MODE` | `text` | Default PDF conversion strategy: `text`, `images`, or `both` |
@@ -31,6 +31,16 @@ Only an Inference Token from the Hetzner Console is required to start sending re
 | `HETZNER_AI_PDF_MAX_PAGES` | `20` | Maximum rendered pages allowed per PDF in `images` and `both` modes |
 | `HETZNER_AI_PDF_DPI` | `144` | Rasterization resolution in DPI for PDF page images |
 | `HETZNER_AI_MAX_REQUEST_BYTES` | `33554432` (32 MiB) | Pre-flight payload ceiling matching Hetzner's HTTP 413 limit |
+
+## Timeouts and vision selection
+
+`HETZNER_AI_TIMEOUT` defaults to 120 seconds for the `Hetzner` client utilities and standalone Prism calls. The SDK resolves agent timeouts before calling this driver: its default is 60 seconds, and embeddings default to 30 seconds. Set `prompt(..., timeout: 120)`, `stream(..., timeout: 120)`, an agent `timeout()` / `#[Timeout(120)]`, or `generate(..., timeout: 120)` for longer SDK requests. The driver preserves explicit values, including an explicit 60-second timeout.
+
+`HETZNER_AI_VISION_MODEL` backs `HetznerProvider::visionTextModel()`. It does not automatically replace the selected model when attachments arrive. Pass the helper's result as `model:` when sending images or rendered PDF pages; explicit model and cheapest/smartest choices remain in effect.
+
+A host-only base URL automatically gains `/v1`. A URL with a path, such as `https://proxy.example.org/custom/api`, is treated as the exact API root for prompts, embeddings, model discovery, and token counting.
+
+Secondary `driver: hetzner` connections inherit package model, option, header, timeout, and attachment defaults. Each connection must supply its own token; credentials are never inherited from the default connection.
 
 ## EU open-weight model catalog
 
@@ -42,7 +52,7 @@ The `Mindtwo\LaravelAiHetzner\Enums\HetznerModel` backed enum provides typed acc
 |:----------|:------------------------|:--------------------------|:---------------|:-------------|:-------------|
 | `HetznerModel::Glm53Flash` | `zai-org/GLM-5.3-Flash` | `z-ai/glm-5.3-flash` | 1,048,576 tokens | 320B MoE (NVFP4), MIT | Chat, Code, **Vision**, Reasoning, Tools, JSON Schema, Seed |
 | `HetznerModel::Glm53` | `zai-org/GLM-5.3` | `z-ai/glm-5.3` | 1,048,576 tokens | 753B MoE (NVFP4) | Flagship Agentic Coding, Reasoning, Tools, JSON Schema, Seed |
-| `HetznerModel::Kolibri1` | `Aleph-Alpha/Kolibri-1` | – | 262,144 tokens | 78B / 3.5B active MoE (NVFP4), Apache 2.0 | German/English Chat & Code, Tools, JSON Schema, Seed |
+| `HetznerModel::Kolibri1` | `Aleph-Alpha/Kolibri-1` | – | 262,144 tokens | 78B / 3.5B active MoE (NVFP4), Apache 2.0 | German/English Chat & Code, Reasoning, Tools, JSON Schema, Seed |
 | `HetznerModel::BgeM3` | `BAAI/bge-m3` | `baai/bge-m3` | 8,192 tokens | 0.57B Dense (BF16) | Multilingual Embeddings (>100 languages, 1,024 dimensions) |
 
 ## Model tiers

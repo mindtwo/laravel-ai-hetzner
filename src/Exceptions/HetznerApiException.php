@@ -45,6 +45,11 @@ class HetznerApiException extends AiException
         ), previous: $previous);
     }
 
+    public static function contextWindowUnknown(string $connection, string $model): self
+    {
+        return new self(sprintf('Hetzner model [%s] is served on connection [%s], but its context window is unknown. Configure models.context_windows for this model.', $model, $connection));
+    }
+
     /**
      * @param  list<string>  $available
      */

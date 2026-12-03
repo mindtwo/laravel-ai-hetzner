@@ -118,22 +118,7 @@ class HetznerProvider extends Provider implements EmbeddingProvider, TextProvide
      */
     public function resolveModel(HetznerModel|string $model): string
     {
-        if ($model instanceof HetznerModel) {
-            return $model->value;
-        }
-
-        $trimmed = trim($model);
-        $aliases = (array) data_get($this->config, 'models.aliases', []);
-
-        foreach ($aliases as $alias => $target) {
-            if (is_string($alias) && is_string($target) && strtolower($alias) === strtolower($trimmed)) {
-                return $target;
-            }
-        }
-
-        $resolved = HetznerModel::resolve($trimmed);
-
-        return $resolved !== null ? $resolved->value : $trimmed;
+        return HetznerModel::resolveIdentifier($model, (array) data_get($this->config, 'models.aliases', []));
     }
 
     /**

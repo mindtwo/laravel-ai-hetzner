@@ -132,6 +132,31 @@ enum HetznerModel: string
     }
 
     /**
+     * Resolve a configured alias and then canonicalize built-in identifiers.
+     *
+     * @param  array<string, string>  $aliases
+     */
+    public static function resolveIdentifier(self|string $model, array $aliases = []): string
+    {
+        if ($model instanceof self) {
+            return $model->value;
+        }
+
+        $model = trim($model);
+
+        foreach ($aliases as $alias => $target) {
+            if (strcasecmp($alias, $model) === 0) {
+                $model = trim($target);
+                break;
+            }
+        }
+
+        $resolved = self::resolve($model);
+
+        return $resolved === null ? $model : $resolved->value;
+    }
+
+    /**
      * Resolve a HetznerModel case from a canonical ID, secondary Hetzner ID, or short alias.
      */
     public static function resolve(self|string $model): ?self

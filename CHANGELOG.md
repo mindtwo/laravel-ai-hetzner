@@ -6,6 +6,10 @@ All notable changes to `mindtwo/laravel-ai-hetzner` will be documented in this f
 
 - Require Laravel AI SDK ^1.4 and replace its removed Prism bridge with a package-owned single-step adapter.
 - Delegate tool execution and approvals to the SDK and use its input/output token usage objects.
+- Fix remote attachment downloads, data-URL conversion, MIME normalization, image-ID rejection, payload checks, and PDF renderer cleanup.
+- Preserve generation options across protocols, normalize reasoning overrides, keep Messages tools with structured output, and align usage totals.
+- Preserve HTTP error causes and retry metadata, distinguish financial caps from RPM limits, and support connection-error failover.
+- Align connection inheritance, base URLs, context-window overrides, and status diagnostics; correct timeout and vision-helper documentation.
 
 ## 1.0.0 - 2026-12-03
 

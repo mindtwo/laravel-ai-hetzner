@@ -2,6 +2,8 @@
 
 use Mindtwo\LaravelAiHetzner\Enums\HetznerModel;
 
+$setting = static fn (string $key, mixed $default = null): mixed => filled(env($key)) ? env($key) : $default;
+
 return [
 
     /*
@@ -30,9 +32,9 @@ return [
     |
     */
 
-    'url' => env('HETZNER_AI_URL', 'https://inference.hetzner.com/v1'),
+    'url' => $setting('HETZNER_AI_URL', 'https://inference.hetzner.com/v1'),
 
-    'key' => env('HETZNER_AI_API_KEY', env('HETZNER_INFERENCE_TOKEN')),
+    'key' => $setting('HETZNER_AI_API_KEY', $setting('HETZNER_INFERENCE_TOKEN')),
 
     /*
     |--------------------------------------------------------------------------
@@ -48,9 +50,9 @@ return [
     |
     */
 
-    'api' => env('HETZNER_AI_API', 'chat'),
+    'api' => $setting('HETZNER_AI_API', 'chat'),
 
-    'anthropic_version' => env('HETZNER_AI_ANTHROPIC_VERSION', '2023-06-01'),
+    'anthropic_version' => $setting('HETZNER_AI_ANTHROPIC_VERSION', '2023-06-01'),
 
     /*
     |--------------------------------------------------------------------------
@@ -59,11 +61,13 @@ return [
     |
     | Hetzner's Inference API enforces a server-side ceiling of 300 seconds per
     | request. Deep reasoning runs on large context windows benefit from a
-    | higher default timeout than the SDK's stock 60-second limit.
+    | higher timeout. This sets the client utilities / standalone Prism default;
+    | SDK agents use their explicit timeout, timeout() or #[Timeout] (default 60 s),
+    | and SDK embeddings use generate(timeout: ...) (default 30 s).
     |
     */
 
-    'timeout' => (int) env('HETZNER_AI_TIMEOUT', 120),
+    'timeout' => (int) $setting('HETZNER_AI_TIMEOUT', 120),
 
     /*
     |--------------------------------------------------------------------------
@@ -85,15 +89,15 @@ return [
     |--------------------------------------------------------------------------
     |
     | Default sampling, reproducibility, and reasoning parameters merged under
-    | any per-agent providerOptions(). Reasoning effort ("low", "medium",
-    | "high") is automatically mapped to "reasoning_effort" on chat/completions
+    | any per-agent providerOptions(). Reasoning effort ("none", "low",
+    | "medium", "high") is automatically mapped to "reasoning_effort" on chat/completions
     | and "reasoning.effort" on responses.
     |
     */
 
     'options' => array_filter([
-        'reasoning_effort' => env('HETZNER_AI_REASONING_EFFORT'),
-        'seed' => env('HETZNER_AI_SEED') !== null ? (int) env('HETZNER_AI_SEED') : null,
+        'reasoning_effort' => $setting('HETZNER_AI_REASONING_EFFORT'),
+        'seed' => filled($setting('HETZNER_AI_SEED')) ? (int) $setting('HETZNER_AI_SEED') : null,
     ], static fn (mixed $value): bool => $value !== null && $value !== ''),
 
     /*
@@ -111,13 +115,13 @@ return [
     */
 
     'attachments' => [
-        'inline_remote_images' => (bool) env('HETZNER_AI_INLINE_REMOTE_IMAGES', true),
-        'pdf' => env('HETZNER_AI_PDF_MODE', 'text'),
-        'renderer' => env('HETZNER_AI_PDF_RENDERER', 'auto'),
-        'pdftoppm' => env('HETZNER_AI_PDFTOPPM_PATH', 'pdftoppm'),
-        'max_pages' => (int) env('HETZNER_AI_PDF_MAX_PAGES', 20),
-        'dpi' => (int) env('HETZNER_AI_PDF_DPI', 144),
-        'max_request_bytes' => (int) env('HETZNER_AI_MAX_REQUEST_BYTES', 32 * 1024 * 1024),
+        'inline_remote_images' => (bool) $setting('HETZNER_AI_INLINE_REMOTE_IMAGES', true),
+        'pdf' => $setting('HETZNER_AI_PDF_MODE', 'text'),
+        'renderer' => $setting('HETZNER_AI_PDF_RENDERER', 'auto'),
+        'pdftoppm' => $setting('HETZNER_AI_PDFTOPPM_PATH', 'pdftoppm'),
+        'max_pages' => (int) $setting('HETZNER_AI_PDF_MAX_PAGES', 20),
+        'dpi' => (int) $setting('HETZNER_AI_PDF_DPI', 144),
+        'max_request_bytes' => (int) $setting('HETZNER_AI_MAX_REQUEST_BYTES', 32 * 1024 * 1024),
     ],
 
     /*
@@ -126,43 +130,31 @@ return [
     |--------------------------------------------------------------------------
     |
     | Sensible defaults mapped to Hetzner's EU-hosted open-weight catalog so
-    | #[UseCheapestModel], #[UseSmartestModel], vision, and embeddings work
-    | out of the box, while remaining completely customizable via .env or
+    | #[UseCheapestModel], #[UseSmartestModel] and embeddings work
+    | out of the box. The vision entry is a manual model-selection helper,
+    | while remaining completely customizable via .env or
     | custom aliases for new models added to the Hetzner catalog.
     |
     */
 
     'models' => [
         'text' => [
-            'default' => env('HETZNER_AI_MODEL', HetznerModel::Glm53Flash->value),
-            'cheapest' => env('HETZNER_AI_CHEAPEST_MODEL', HetznerModel::Kolibri1->value),
-            'smartest' => env('HETZNER_AI_SMARTEST_MODEL', HetznerModel::Glm53->value),
-            'vision' => env('HETZNER_AI_VISION_MODEL', HetznerModel::Glm53Flash->value),
+            'default' => $setting('HETZNER_AI_MODEL', HetznerModel::Glm53Flash->value),
+            'cheapest' => $setting('HETZNER_AI_CHEAPEST_MODEL', HetznerModel::Kolibri1->value),
+            'smartest' => $setting('HETZNER_AI_SMARTEST_MODEL', HetznerModel::Glm53->value),
+            'vision' => $setting('HETZNER_AI_VISION_MODEL', HetznerModel::Glm53Flash->value),
         ],
 
         'embeddings' => [
-            'default' => env('HETZNER_AI_EMBEDDINGS_MODEL', HetznerModel::BgeM3->value),
-            'dimensions' => (int) env('HETZNER_AI_EMBEDDINGS_DIMENSIONS', 1024),
-            'send_dimensions' => env('HETZNER_AI_EMBEDDINGS_SEND_DIMENSIONS'),
-            'encoding_format' => env('HETZNER_AI_EMBEDDINGS_ENCODING_FORMAT'),
+            'default' => $setting('HETZNER_AI_EMBEDDINGS_MODEL', HetznerModel::BgeM3->value),
+            'dimensions' => (int) $setting('HETZNER_AI_EMBEDDINGS_DIMENSIONS', 1024),
+            'send_dimensions' => $setting('HETZNER_AI_EMBEDDINGS_SEND_DIMENSIONS'),
+            'encoding_format' => $setting('HETZNER_AI_EMBEDDINGS_ENCODING_FORMAT'),
         ],
 
-        'aliases' => [
-            'glm' => HetznerModel::Glm53->value,
-            'glm-5.3' => HetznerModel::Glm53->value,
-            'glm-flash' => HetznerModel::Glm53Flash->value,
-            'glm-5.3-flash' => HetznerModel::Glm53Flash->value,
-            'kolibri' => HetznerModel::Kolibri1->value,
-            'kolibri-1' => HetznerModel::Kolibri1->value,
-            'bge-m3' => HetznerModel::BgeM3->value,
-        ],
-
-        'context_windows' => [
-            HetznerModel::Glm53->value => 1_048_576,
-            HetznerModel::Glm53Flash->value => 1_048_576,
-            HetznerModel::Kolibri1->value => 262_144,
-            HetznerModel::BgeM3->value => 8_192,
-        ],
+        // Optional additions and overrides; built-in metadata lives on HetznerModel.
+        'aliases' => [],
+        'context_windows' => [],
     ],
 
 ];

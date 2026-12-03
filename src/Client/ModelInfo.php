@@ -35,9 +35,8 @@ final readonly class ModelInfo implements Arrayable, JsonSerializable
         $catalog = HetznerModel::resolve($id);
         $canonicalId = $catalog !== null ? $catalog->value : $id;
 
-        $contextWindow = isset($payload['max_model_len'])
-            ? (int) $payload['max_model_len']
-            : ($configuredContextWindows[$canonicalId] ?? $configuredContextWindows[$id] ?? $catalog?->contextWindow());
+        $contextWindow = $configuredContextWindows[$canonicalId] ?? $configuredContextWindows[$id]
+            ?? (isset($payload['max_model_len']) ? (int) $payload['max_model_len'] : $catalog?->contextWindow());
 
         return new self(
             id: $id,

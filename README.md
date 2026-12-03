@@ -16,7 +16,7 @@ Detailed documentation lives in [`docs/`](docs/README.md) and covers configurati
 
 ## Features
 
-- **EU model tiers and aliases** – maps `default`, `vision`, `cheapest` (`#[UseCheapestModel]`), `smartest` (`#[UseSmartestModel]`), and `embeddings` to Hetzner's catalog (`zai-org/GLM-5.3-Flash`, `Aleph-Alpha/Kolibri-1`, `zai-org/GLM-5.3`, `BAAI/bge-m3`), with short aliases and full overrides for future Hugging Face models
+- **EU model tiers and aliases** – maps `default`, `cheapest` (`#[UseCheapestModel]`), `smartest` (`#[UseSmartestModel]`), and `embeddings` to Hetzner's catalog (`zai-org/GLM-5.3-Flash`, `Aleph-Alpha/Kolibri-1`, `zai-org/GLM-5.3`, `BAAI/bge-m3`), with a manual `visionTextModel()` helper, short aliases, and full overrides for future Hugging Face models
 - **Three wire protocols** – routes generation calls through `/v1/chat/completions` (`chat`), `/v1/responses` (`responses`), or `/v1/messages` (`messages`, authenticated via `Authorization: Bearer` instead of `x-api-key`) per connection or per agent
 - **Typed `HetznerOptions` builder** – configures `reasoning_effort` (`none`, `low`, `medium`, `high`), extended `thinking`, deterministic `seed`, `stop`, `logprobs`, wire protocol selection, and PDF modes, normalizing reasoning parameters across protocols
 - **Prompt caching and reasoning usage** – surfaces Hetzner's automatic prompt cache hits (`cacheReadInputTokens`) and reasoning token counts (`reasoningTokens`) in both synchronous and streaming responses
@@ -68,9 +68,9 @@ HETZNER_AI_API="chat"
 | `HETZNER_AI_CHEAPEST_MODEL` | Tier for `#[UseCheapestModel]`; defaults to `Aleph-Alpha/Kolibri-1` |
 | `HETZNER_AI_SMARTEST_MODEL` | Tier for `#[UseSmartestModel]`; defaults to `zai-org/GLM-5.3` |
 | `HETZNER_AI_EMBEDDINGS_MODEL` | Default embedding model; defaults to `BAAI/bge-m3` (`1024` dimensions) |
-| `HETZNER_AI_REASONING_EFFORT` | Optional global reasoning effort (`low`, `medium`, `high`) |
+| `HETZNER_AI_REASONING_EFFORT` | Optional global reasoning effort (`none`, `low`, `medium`, `high`) |
 | `HETZNER_AI_SEED` | Optional deterministic sampling seed |
-| `HETZNER_AI_TIMEOUT` | Request timeout in seconds (`120` default; Hetzner server ceiling is `300`) |
+| `HETZNER_AI_TIMEOUT` | Client utilities / standalone Prism timeout (`120` default). SDK agents use `timeout:` / `#[Timeout]` (default `60`); embeddings use `generate(timeout: ...)` (default `30`) |
 | `HETZNER_AI_INLINE_REMOTE_IMAGES` | Base64-inline external `Image::fromUrl()` attachments (`true` default) |
 | `HETZNER_AI_PDF_MODE` | PDF handling mode: `text` (default), `images`, or `both` |
 
@@ -171,7 +171,7 @@ Streaming, multi-step tool calling, JSON Schema structured outputs, Anthropic `/
 | Path | Purpose |
 |:-----|:--------|
 | `src/HetznerServiceProvider.php` | Registers the `hetzner` driver on Laravel AI and Prism, merges config, and binds `HetznerManager` |
-| `src/HetznerProvider.php` | Resolves `default`, `cheapest`, `smartest`, `vision`, and `embeddings` model tiers and aliases |
+| `src/HetznerProvider.php` | Resolves model tiers and aliases; exposes `visionTextModel()` for explicit model selection |
 | `src/HetznerGateway.php` | Bridges Laravel AI requests to Prism and guards fixed vs. Matryoshka embedding dimensions |
 | `src/HetznerOptions.php` | Fluent builder for reasoning, wire protocol selection, sampling, and attachment options |
 | `src/Enums/` | Typed `HetznerModel`, `ApiMode`, and `ReasoningEffort` backed enums |

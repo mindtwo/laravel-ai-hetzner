@@ -2,10 +2,15 @@
 
 use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Ai;
+use Laravel\Ai\AiServiceProvider;
 use Laravel\Ai\Exceptions\AiException;
+use Laravel\Ai\Files\Image;
 use Mindtwo\LaravelAiHetzner\Enums\HetznerModel;
+use Mindtwo\LaravelAiHetzner\Exceptions\UnsupportedAttachmentException;
+use Mindtwo\LaravelAiHetzner\Facades\Hetzner;
 use Mindtwo\LaravelAiHetzner\HetznerProvider;
 use Mindtwo\LaravelAiHetzner\HetznerServiceProvider;
+use Prism\Prism\Facades\Prism;
 
 use function Laravel\Ai\agent;
 
@@ -67,3 +72,38 @@ it('safely handles secondary connections that omit the key array entry and fails
         Http::assertNothingSent();
     }
 })->throws(AiException::class, 'No Hetzner Inference Token configured');
+
+it('inherits secondary connection attachment settings without inheriting credentials', function () {
+    Http::preventStrayRequests();
+    config()->set('ai-hetzner.attachments.inline_remote_images', false);
+    config()->set('ai.providers.secondary', ['driver' => 'hetzner', 'key' => 'secondary-token']);
+    expect(fn () => agent()->prompt('Describe.', [Image::fromUrl('https://cdn.test/image.png')], provider: 'secondary'))
+        ->toThrow(UnsupportedAttachmentException::class, 'does not fetch external');
+    Http::assertNothingSent();
+});
+
+it('registers safely before the SDK without losing built-in providers', function () {
+    config()->set('ai', []);
+    $package = new HetznerServiceProvider(app());
+    $package->register();
+    (new AiServiceProvider(app()))->register();
+    $package->boot();
+    expect(config('ai.providers.openai.driver'))->toBe('openai')
+        ->and(config('ai.providers.hetzner.driver'))->toBe('hetzner');
+});
+
+it('resolves custom aliases to built-in aliases consistently', function () {
+    config()->set('ai.providers.hetzner.models.aliases.fast', 'kolibri');
+    expect(Ai::textProvider('hetzner')->resolveModel('fast'))->toBe(HetznerModel::Kolibri1->value)
+        ->and(Hetzner::resolveModel('fast'))->toBe(HetznerModel::Kolibri1->value);
+});
+
+it('uses package credentials for standalone Prism requests', function () {
+    config()->set('ai.providers.hetzner.key', 'standalone-token');
+    Http::fake(['inference.hetzner.com/v1/chat/completions' => Http::response([
+        'id' => 'chat-1', 'model' => 'test', 'choices' => [['message' => ['content' => 'ok'], 'finish_reason' => 'stop']],
+        'usage' => ['prompt_tokens' => 1, 'completion_tokens' => 1],
+    ])]);
+    expect(Prism::text()->using('hetzner', 'kolibri')->withPrompt('Hi')->asText()->text)->toBe('ok');
+    Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer standalone-token'));
+});
