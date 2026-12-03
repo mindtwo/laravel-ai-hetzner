@@ -1,0 +1,13 @@
+# Changelog
+
+All notable changes to `mindtwo/laravel-ai-hetzner` will be documented in this file.
+
+## 1.0.0 - 2026-12-03
+
+- Initial release of the `hetzner` driver for the Laravel AI SDK (`laravel/ai` ^0.3, `prism-php/prism` ^0.99.22).
+- Full support for Hetzner Inference API models (`zai-org/GLM-5.3`, `zai-org/GLM-5.3-Flash`, `Aleph-Alpha/Kolibri-1`, `BAAI/bge-m3`), model tiers, short aliases, and custom future models.
+- Full support for all three wire protocols: OpenAI Chat Completions (`/v1/chat/completions`), OpenAI Responses (`/v1/responses`), and Anthropic Messages (`/v1/messages` with `Authorization: Bearer`).
+- Added fluent `HetznerOptions` builder with cross-protocol reasoning normalization, deterministic `seed`, `stop`, `logprobs`, and attachment overrides.
+- Added prompt caching (`cached_tokens`) and reasoning token telemetry across synchronous and streaming responses.
+- Added automatic base64 inlining for remote image URLs, text/PDF document conversion (`text`, `images`, `both`), and pre-flight 32 MiB payload enforcement.
+- Added `Hetzner` facade (`health`, `models`, `hasModel`, `contextWindow`, `countTokens`, `fits`) and `hetzner:status` Artisan command.
